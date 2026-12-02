@@ -1,5 +1,7 @@
 # Stage 3: Robust two-view estimation
 import numpy as np
+import cv2
+import sys
 
 # Stage 3
 def ransac_line(pts, thresh, iters, seed=0):
@@ -129,7 +131,7 @@ def msac_line(pts, thresh, iters, seed=0):
 
     return line, inlier_mask
 
-""" Minimal solver 1: 4-point DLT for a homography H """
+"""Minimal solver 1: 4-point DLT for a homography H"""
 def dlt_homography(src, dst, normalize=True):
     """Estimate H with dst ~ H src from N >= 4 corresponding (N, 2) points."""
     # Copied and modified from lecture 14 notebook
@@ -183,7 +185,7 @@ def four_point_dlt(src, dst):
         raise ValueError("src and dst must each have shape (4, 2).")
     return dlt_homography(src, dst)
 
-""" Minimal solver 2: Normalized 8-point algorithm for fundamental matrix F (with rank-2 enforcement) """
+"""Minimal solver 2: Normalized 8-point algorithm for fundamental matrix F (with rank-2 enforcement)"""
 def normalize_pts(p):
     """Hartley normalization. Returns (p_n, T) with p_n = T applied to p; mean of p_n is 0, mean distance from origin sqrt(2)."""
     # Copied from lecture 14 notebook
@@ -239,3 +241,100 @@ def eight_point_normalized(pts1, pts2):
     if scale <= np.finfo(float).eps:
         raise ValueError("Point correspondences do not determine a fundamental matrix.")
     return F / scale
+
+"""Panorama stitch from rotation clip"""
+def panorama_stitch():
+    rot_clip = load_video_frames("./data/clips_processed/rotation.mp4")
+    print("Not yet implemented") # TODO: implement
+
+def load_video_frames(video_path: str) -> list[np.ndarray]:
+    """Load keyframes (every fifth frame) as a BGR image array for Stage 3 processing."""
+    # Adapted and modified from Stack Overflow:
+    # https://stackoverflow.com/questions/18954889/how-to-process-images-of-a-video-frame-by-frame-in-video-streaming-using-openc
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        cap.release()
+        raise OSError(f"Could not open video: {video_path}")
+
+    frames = []
+    frame_index = 0
+    try:
+        while True:
+            success, frame = cap.read()
+            if not success:
+                break
+            if frame_index % 5 == 0:
+                frames.append(frame)
+            frame_index += 1
+    finally:
+        cap.release()
+
+    if not frames:
+        raise ValueError(f"Video contains no readable frames: {video_path}")
+    return frames
+
+def color_pyr_blend(img_A, img_B, mask, levels=8):
+    """
+    Blend two RGB images using Laplacian-pyramid blending.
+
+    img_A, img_B : H x W x 3 float images
+    mask         : H x W x 1 mask; 1 selects A and 0 selects B
+    levels       : number of REDUCE operations
+
+    Fine pyramid levels preserve sharp details, while coarse levels blend
+    large-scale brightness and color changes over a wider region.
+    """
+    A = img_A.astype(np.float32)
+    B = img_B.astype(np.float32)
+    M = mask.astype(np.float32)
+
+    # OpenCV operations are simpler if the mask is stored as a 2-D array.
+    if M.ndim == 3:
+        M = M[..., 0]
+
+    # Construct Gaussian pyramids for both images and the selection mask.
+    gauss_A = [A]
+    gauss_B = [B]
+    gauss_M = [M]
+
+    for _ in range(levels):
+        gauss_A.append(cv2.pyrDown(gauss_A[-1]))
+        gauss_B.append(cv2.pyrDown(gauss_B[-1]))
+        gauss_M.append(cv2.pyrDown(gauss_M[-1]))
+
+    # Construct the Laplacian pyramids.
+    #
+    # Each Laplacian level stores the detail lost when going from one
+    # Gaussian level to the next. The final level stores the coarsest image.
+    lap_A = []
+    lap_B = []
+
+    for level in range(levels):
+        shape_A = (gauss_A[level].shape[1], gauss_A[level].shape[0])
+        shape_B = (gauss_B[level].shape[1], gauss_B[level].shape[0])
+
+        expanded_A = cv2.pyrUp(gauss_A[level + 1], dstsize=shape_A)
+        expanded_B = cv2.pyrUp(gauss_B[level + 1], dstsize=shape_B)
+
+        lap_A.append(gauss_A[level] - expanded_A)
+        lap_B.append(gauss_B[level] - expanded_B)
+
+    lap_A.append(gauss_A[-1])
+    lap_B.append(gauss_B[-1])
+
+    # Blend corresponding frequency bands using the mask at that scale.
+    blended_lap = []
+
+    for level in range(levels + 1):
+        level_mask = gauss_M[level][..., None]  # H x W -> H x W x 1
+        blended = level_mask*lap_A[level] + (1.0 - level_mask)*lap_B[level]
+        blended_lap.append(blended)
+
+    # Reconstruct the final image from coarse to fine.
+    result = blended_lap[-1]
+
+    for level in range(levels - 1, -1, -1):
+        level_size = (blended_lap[level].shape[1], blended_lap[level].shape[0])
+        result = cv2.pyrUp(result, dstsize=level_size) + blended_lap[level]
+
+    return np.clip(result, 0, 255)
