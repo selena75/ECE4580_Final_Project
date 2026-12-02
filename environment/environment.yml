@@ -1,0 +1,51 @@
+# =============================================================================
+# ECE 4580 - Computational Computer Vision (Fall 2026)
+# Conda environment specification
+#
+# Create:
+#   conda env create -f environment.yml
+#
+# Activate:
+#   conda activate ece4580
+#
+# Update:
+#   conda env update -f environment.yml --prune
+#
+# Register the Jupyter kernel:
+#   python -m ipykernel install --user --name ece4580 --display-name "Python (ECE 4580)"
+#
+# Notes:
+# - The core scientific stack comes from conda-forge.
+# - OpenCV is installed as the pip headless wheel to avoid the large
+#   conda OpenCV native dependency tree on Windows.
+# - PyTorch/torchvision are intentionally omitted from the base environment.
+#   Install them separately when needed for the later deep-learning material.
+# =============================================================================
+
+name: ece4580
+
+channels:
+  - conda-forge
+
+dependencies:
+  # ---- Python ---------------------------------------------------------------
+  - python=3.12
+
+  # ---- core scientific stack -----------------------------------------------
+  - numpy>=2.0
+  - scipy>=1.13
+  - matplotlib>=3.9
+  - scikit-image>=0.24
+  - pooch>=1.8
+
+  # ---- notebook interface ---------------------------------------------------
+  - jupyterlab>=4.0
+  - ipykernel
+  - ipywidgets
+
+  # ---- pip-installed packages ----------------------------------------------
+  - pip>=24.0
+  - pip:
+      # Headless OpenCV is appropriate for Jupyter notebooks that display
+      # images with Matplotlib instead of cv2.imshow().
+      - opencv-python-headless==4.13.0.92
