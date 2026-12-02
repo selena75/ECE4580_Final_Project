@@ -128,3 +128,51 @@ def msac_line(pts, thresh, iters, seed=0):
     inlier_mask = point_line_dist(pts, line) <= thresh  # Recompute the mask after refitting
 
     return line, inlier_mask
+
+""" Minimal solver 1: 4-point DLT for a homography H """
+def dlt_homography(src, dst, normalize=True):
+    """Homography H (3x3, H[2,2] = 1) with dst ~ H src, from N >= 4 correspondences (N, 2) each."""
+    # Copied and modified from lecture 14 notebook
+    src = np.asarray(src, dtype=float)
+    dst = np.asarray(dst, dtype=float)
+
+    # Only accept any N >= 4
+    if src.shape[0] < 4 or dst.shape[0] < 4:
+        raise ValueError("At least 4 point correspondences are required.")
+
+    if normalize:
+        sn, Ts = normalize_pts(src)
+        dn, Td = normalize_pts(dst)
+    else:
+        sn  = np.asarray(src, dtype=float)
+        dn = np.asarray(dst, dtype=float)
+        
+    A = []
+    for (x, y), (u, v) in zip(sn, dn):
+        A.append([-x, -y, -1, 0, 0, 0, u*x, u*y, u])
+        A.append([0, 0, 0, -x, -y, -1, v*x, v*y, v])
+        
+    _, _, Vt = np.linalg.svd(np.array(A))
+    Hn = Vt[-1].reshape(3, 3)
+    
+    if normalize:
+        H = np.linalg.inv(Td) @ Hn @ Ts                 # denormalize
+    else:
+        H = Hn
+        
+    return H/H[2, 2]
+
+def four_point_dlt():
+
+""" Minimal solver 2: Normalized 8-point algorithm for fundamental matrix F (with rank-2 enforcement) """
+def normalize_pts(p):
+    """Hartley normalization. Returns (p_n, T) with p_n = T applied to p; mean of p_n is 0, mean distance from origin sqrt(2)."""
+    # Copied from lecture 14 notebook
+    c = p.mean(0)
+    d = np.sqrt(((p - c)**2).sum(1)).mean()
+    s = np.sqrt(2)/d
+    T = np.array([[s, 0, -s*c[0]], [0, s, -s*c[1]], [0, 0, 1]])
+    ph = np.column_stack([p, np.ones(len(p))]) @ T.T
+    return ph[:, :2], T
+
+def eight_point_normalized():
