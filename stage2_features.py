@@ -1,3 +1,4 @@
+# Stage 2: Feature detection and matching
 import numpy as np
 import cv2
 import matplotlib.pyplot as plt
@@ -6,8 +7,7 @@ from scipy.spatial.distance import cdist
 from scipy.ndimage import gaussian_filter, maximum_filter, sobel
 from time import perf_counter
 
-# Stage 2: Feature detection and matching
-
+# Stage 2
 def harris_patch(gray, max_points=1500, radius=8):
     im=gray.astype(float)/255; ix=sobel(im,axis=1)/8; iy=sobel(im,axis=0)/8
     a=gaussian_filter(ix*ix,1.5); b=gaussian_filter(ix*iy,1.5); c=gaussian_filter(iy*iy,1.5)
