@@ -273,24 +273,57 @@ def load_video_frames(video_path: str) -> list[np.ndarray]:
         raise ValueError(f"Video contains no readable frames: {video_path}")
     return frames
 
-def color_pyr_blend(img_A, img_B, mask, levels=8):
+def color_pyr_blend(
+    img_A: np.ndarray,
+    img_B: np.ndarray,
+    mask: np.ndarray,
+    levels: int = 8,
+) -> np.ndarray: # Returns a 3D color image with shape (height, width, 3)
     """
-    Blend two RGB images using Laplacian-pyramid blending.
+    Seam-aware blend of two same-sized, already-warped color images.
 
-    img_A, img_B : H x W x 3 float images
-    mask         : H x W x 1 mask; 1 selects A and 0 selects B
-    levels       : number of REDUCE operations
-
-    Fine pyramid levels preserve sharp details, while coarse levels blend
-    large-scale brightness and color changes over a wider region.
+    `mask` is the weight for `img_A`: use a single-channel mask with 1 (or
+    255 for uint8) selecting A and 0 selecting B. A gradual transition in the
+    overlap produces the seam-aware multiband blend. Image channels are
+    preserved (for example, OpenCV BGR stays BGR). Inputs use a 0-255
+    intensity range and output is uint8.
     """
+    # Modified from color_pyr_blend function in lecture 8 notes
+    img_A = np.asarray(img_A)
+    img_B = np.asarray(img_B)
+    if img_A.ndim != 3 or img_A.shape[2] != 3:
+        raise ValueError("img_A must have shape (H, W, 3).")
+    if img_A.shape[0] == 0 or img_A.shape[1] == 0:
+        raise ValueError("Images must have non-zero height and width.")
+    if img_B.shape != img_A.shape:
+        raise ValueError("img_A and img_B must have the same shape.")
+    if not np.isfinite(img_A).all() or not np.isfinite(img_B).all():
+        raise ValueError("Image values must be finite.")
+
+    M = np.asarray(mask)
+    integer_mask = np.issubdtype(M.dtype, np.integer)
+    if M.ndim == 3 and M.shape[2] == 1:
+        M = M[..., 0]
+    if M.shape != img_A.shape[:2]:
+        raise ValueError("mask must have shape (H, W) or (H, W, 1).")
+    if not np.isfinite(M).all():
+        raise ValueError("Mask values must be finite.")
+    M = M.astype(np.float32)
+    if M.min() < 0:
+        raise ValueError("Mask values must be between 0 and 1 (or uint8 0 and 255).")
+    if integer_mask and M.max() > 1:
+        if M.max() > 255:
+            raise ValueError("Integer mask values must not exceed 255.")
+        M /= 255.0
+    elif M.max() > 1:
+        raise ValueError("Floating-point mask values must be between 0 and 1.")
+
+    if not isinstance(levels, (int, np.integer)) or levels < 0:
+        raise ValueError("levels must be a non-negative integer.")
+    levels = min(int(levels), int(np.floor(np.log2(min(img_A.shape[:2])))))
+
     A = img_A.astype(np.float32)
     B = img_B.astype(np.float32)
-    M = mask.astype(np.float32)
-
-    # OpenCV operations are simpler if the mask is stored as a 2-D array.
-    if M.ndim == 3:
-        M = M[..., 0]
 
     # Construct Gaussian pyramids for both images and the selection mask.
     gauss_A = [A]
@@ -325,6 +358,7 @@ def color_pyr_blend(img_A, img_B, mask, levels=8):
     # Blend corresponding frequency bands using the mask at that scale.
     blended_lap = []
 
+    # Mask is 2D (height, width, 1)
     for level in range(levels + 1):
         level_mask = gauss_M[level][..., None]  # H x W -> H x W x 1
         blended = level_mask*lap_A[level] + (1.0 - level_mask)*lap_B[level]
@@ -337,4 +371,4 @@ def color_pyr_blend(img_A, img_B, mask, levels=8):
         level_size = (blended_lap[level].shape[1], blended_lap[level].shape[0])
         result = cv2.pyrUp(result, dstsize=level_size) + blended_lap[level]
 
-    return np.clip(result, 0, 255)
+    return np.rint(np.clip(result, 0, 255)).astype(np.uint8)
