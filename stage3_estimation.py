@@ -131,14 +131,19 @@ def msac_line(pts, thresh, iters, seed=0):
 
 """ Minimal solver 1: 4-point DLT for a homography H """
 def dlt_homography(src, dst, normalize=True):
-    """Homography H (3x3, H[2,2] = 1) with dst ~ H src, from N >= 4 correspondences (N, 2) each."""
+    """Estimate H with dst ~ H src from N >= 4 corresponding (N, 2) points."""
     # Copied and modified from lecture 14 notebook
     src = np.asarray(src, dtype=float)
     dst = np.asarray(dst, dtype=float)
 
-    # Only accept any N >= 4
-    if src.shape[0] < 4 or dst.shape[0] < 4:
+    if src.ndim != 2 or dst.ndim != 2 or src.shape[1:] != (2,) or dst.shape[1:] != (2,):
+        raise ValueError("src and dst must have shape (N, 2).")
+    if len(src) != len(dst):
+        raise ValueError("src and dst must contain the same number of points.")
+    if len(src) < 4:
         raise ValueError("At least 4 point correspondences are required.")
+    if not np.isfinite(src).all() or not np.isfinite(dst).all():
+        raise ValueError("Point coordinates must be finite.")
 
     if normalize:
         sn, Ts = normalize_pts(src)
@@ -151,8 +156,11 @@ def dlt_homography(src, dst, normalize=True):
     for (x, y), (u, v) in zip(sn, dn):
         A.append([-x, -y, -1, 0, 0, 0, u*x, u*y, u])
         A.append([0, 0, 0, -x, -y, -1, v*x, v*y, v])
-        
-    _, _, Vt = np.linalg.svd(np.array(A))
+    A = np.asarray(A)
+    if np.linalg.matrix_rank(A) < 8:
+        raise ValueError("Point correspondences do not determine a homography.")
+
+    _, _, Vt = np.linalg.svd(A, full_matrices=True)
     Hn = Vt[-1].reshape(3, 3)
     
     if normalize:
@@ -160,19 +168,74 @@ def dlt_homography(src, dst, normalize=True):
     else:
         H = Hn
         
-    return H/H[2, 2]
+    scale = H[2, 2]
+    if abs(scale) <= np.finfo(float).eps * np.linalg.norm(H):
+        scale = np.linalg.norm(H)
+    if scale == 0:
+        raise ValueError("Point correspondences do not determine a homography.")
+    return H / scale
 
-def four_point_dlt():
+def four_point_dlt(src, dst):
+    """Estimate a homography from exactly four point correspondences."""
+    src = np.asarray(src, dtype=float)
+    dst = np.asarray(dst, dtype=float)
+    if src.shape != (4, 2) or dst.shape != (4, 2):
+        raise ValueError("src and dst must each have shape (4, 2).")
+    return dlt_homography(src, dst)
 
 """ Minimal solver 2: Normalized 8-point algorithm for fundamental matrix F (with rank-2 enforcement) """
 def normalize_pts(p):
     """Hartley normalization. Returns (p_n, T) with p_n = T applied to p; mean of p_n is 0, mean distance from origin sqrt(2)."""
     # Copied from lecture 14 notebook
+    p = np.asarray(p, dtype=float)
+    if p.ndim != 2 or p.shape[1:] != (2,) or len(p) == 0:
+        raise ValueError("p must have shape (N, 2) with N > 0.")
+    if not np.isfinite(p).all():
+        raise ValueError("Point coordinates must be finite.")
     c = p.mean(0)
     d = np.sqrt(((p - c)**2).sum(1)).mean()
+    if d <= np.finfo(float).eps:
+        raise ValueError("Cannot normalize points with zero spatial extent.")
     s = np.sqrt(2)/d
     T = np.array([[s, 0, -s*c[0]], [0, s, -s*c[1]], [0, 0, 1]])
     ph = np.column_stack([p, np.ones(len(p))]) @ T.T
     return ph[:, :2], T
 
-def eight_point_normalized():
+def eight_point_normalized(pts1, pts2):
+    """Estimate a rank-2 fundamental matrix from at least eight point pairs."""
+    pts1 = np.asarray(pts1, dtype=float)
+    pts2 = np.asarray(pts2, dtype=float)
+    if (pts1.ndim != 2 or pts2.ndim != 2
+            or pts1.shape[1:] != (2,) or pts2.shape[1:] != (2,)):
+        raise ValueError("pts1 and pts2 must have shape (N, 2).")
+    if len(pts1) != len(pts2):
+        raise ValueError("pts1 and pts2 must contain the same number of points.")
+    if len(pts1) < 8:
+        raise ValueError("At least 8 point correspondences are required.")
+    if not np.isfinite(pts1).all() or not np.isfinite(pts2).all():
+        raise ValueError("Point coordinates must be finite.")
+
+    p1, T1 = normalize_pts(pts1)
+    p2, T2 = normalize_pts(pts2)
+    x, y = p1.T
+    u, v = p2.T
+    A = np.column_stack((
+        u * x, u * y, u,
+        v * x, v * y, v,
+        x, y, np.ones(len(p1)),
+    ))
+    if np.linalg.matrix_rank(A) < 8:
+        raise ValueError("Point correspondences do not determine a fundamental matrix.")
+
+    _, _, Vt = np.linalg.svd(A, full_matrices=True)
+    F_normalized = Vt[-1].reshape(3, 3)
+
+    U, singular_values, Vt = np.linalg.svd(F_normalized)
+    singular_values[-1] = 0
+    F_normalized = U @ np.diag(singular_values) @ Vt
+
+    F = T2.T @ F_normalized @ T1
+    scale = np.linalg.norm(F)
+    if scale <= np.finfo(float).eps:
+        raise ValueError("Point correspondences do not determine a fundamental matrix.")
+    return F / scale
