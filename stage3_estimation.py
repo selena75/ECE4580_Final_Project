@@ -243,9 +243,219 @@ def eight_point_normalized(pts1, pts2):
     return F / scale
 
 """Panorama stitch from rotation clip"""
-def panorama_stitch():
-    rot_clip = load_video_frames("./data/clips_processed/rotation.mp4")
-    print("Not yet implemented") # TODO: implement
+def _project_homography(points, H):
+    points = np.asarray(points, dtype=float)
+    homogeneous = np.column_stack((points, np.ones(len(points))))
+    projected_h = homogeneous @ H.T
+    valid = np.isfinite(projected_h).all(axis=1) & (
+        np.abs(projected_h[:, 2]) > np.finfo(float).eps
+    )
+    projected = np.full((len(points), 2), np.nan)
+    projected[valid] = projected_h[valid, :2] / projected_h[valid, 2, None]
+    return projected, valid
+
+
+def ransac_homography(src, dst, thresh=3.0, iters=2000, seed=0):
+    """Estimate a homography with 4-point RANSAC; H maps src coordinates to dst."""
+    src = np.asarray(src, dtype=float)
+    dst = np.asarray(dst, dtype=float)
+    if (src.ndim != 2 or dst.ndim != 2
+            or src.shape[1:] != (2,) or dst.shape[1:] != (2,)):
+        raise ValueError("src and dst must have shape (N, 2).")
+    if len(src) != len(dst) or len(src) < 4:
+        raise ValueError("At least four paired points are required.")
+    if not np.isfinite(src).all() or not np.isfinite(dst).all():
+        raise ValueError("Point coordinates must be finite.")
+    if thresh <= 0 or iters < 1:
+        raise ValueError("thresh and iters must be positive.")
+
+    rng = np.random.default_rng(seed)
+    best_mask = np.zeros(len(src), dtype=bool)
+    best_error = np.inf
+    iteration_limit = iters
+    for iteration in range(iters):
+        if iteration >= iteration_limit:
+            break
+        sample = rng.choice(len(src), 4, replace=False)
+        try:
+            candidate = four_point_dlt(src[sample], dst[sample])
+        except (ValueError, np.linalg.LinAlgError):
+            continue
+
+        projected, valid = _project_homography(src, candidate)
+        errors = np.full(len(src), np.inf)
+        errors[valid] = np.linalg.norm(projected[valid] - dst[valid], axis=1)
+        inliers = errors <= thresh
+        error = errors[inliers].sum()
+        if inliers.sum() > best_mask.sum() or (
+            inliers.sum() == best_mask.sum() and error < best_error
+        ):
+            best_mask = inliers
+            best_error = error
+            ratio = float(inliers.mean())
+            estimated_iters = compute_iter_count(ratio, 4)
+            iteration_limit = min(
+                iteration_limit, max(iteration + 1, estimated_iters)
+            )
+
+    if best_mask.sum() < 4:
+        raise ValueError("RANSAC could not find a valid homography.")
+
+    H = dlt_homography(src[best_mask], dst[best_mask])
+    projected, valid = _project_homography(src, H)
+    errors = np.full(len(src), np.inf)
+    errors[valid] = np.linalg.norm(projected[valid] - dst[valid], axis=1)
+    inliers = errors <= thresh
+    if inliers.sum() < 4:
+        raise ValueError("Homography refit has fewer than four inliers.")
+    return dlt_homography(src[inliers], dst[inliers]), inliers
+
+
+def _prepare_panorama_frames(frames):
+    if len(frames) < 2:
+        raise ValueError("At least two frames are required to make a panorama.")
+
+    prepared = []
+    for frame in frames:
+        if frame is None or frame.ndim != 3 or frame.shape[2] != 3:
+            raise ValueError("Panorama frames must be color images with 3 channels.")
+        height, width = frame.shape[:2]
+        scale = min(1.0, 1280 / width, 720 / height)
+        if scale < 1.0:
+            size = (round(width * scale), round(height * scale))
+            frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
+        prepared.append(frame)
+    return prepared
+
+
+def _load_panorama_frames(video_path):
+    if video_path is None:
+        from config import ROTATION_VIDEO
+        video_path = ROTATION_VIDEO
+    return _prepare_panorama_frames(load_video_frames(str(video_path)))
+
+
+def _stitch_panorama_frames(frames):
+    from stage2_features import features, match_descriptors
+
+    gray_frames = [
+        cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in frames
+    ]
+    feature_data = [
+        features(frame, "Harris", max_points=800) for frame in gray_frames
+    ]
+
+    adjacent_homographies = []
+    for index in range(len(frames) - 1):
+        points_prev, desc_prev = feature_data[index]
+        points_curr, desc_curr = feature_data[index + 1]
+        matches = match_descriptors(desc_prev, desc_curr, "Harris", ratio=0.75)
+        if len(matches) < 8:
+            raise ValueError(
+                f"Only {len(matches)} matches between panorama frames "
+                f"{index} and {index + 1}; need at least 8."
+            )
+
+        src = points_curr[matches[:, 1]]
+        dst = points_prev[matches[:, 0]]
+        H, inliers = ransac_homography(src, dst, thresh=3.0)
+        if inliers.sum() < 8:
+            raise ValueError(
+                f"Only {inliers.sum()} homography inliers between panorama "
+                f"frames {index} and {index + 1}."
+            )
+        adjacent_homographies.append(H)
+
+    anchor = len(frames) // 2
+    transforms = [None] * len(frames)
+    transforms[anchor] = np.eye(3)
+    for index in range(anchor + 1, len(frames)):
+        transforms[index] = transforms[index - 1] @ adjacent_homographies[index - 1]
+    for index in range(anchor - 1, -1, -1):
+        transforms[index] = (
+            transforms[index + 1] @ np.linalg.inv(adjacent_homographies[index])
+        )
+
+    height, width = frames[0].shape[:2]
+    corners = np.array([
+        [0, 0], [width - 1, 0],
+        [width - 1, height - 1], [0, height - 1],
+    ], dtype=float)
+    all_corners = []
+    for H in transforms:
+        warped_corners, valid = _project_homography(corners, H)
+        if not valid.all():
+            raise ValueError("A frame projects to infinity; cannot form panorama.")
+        all_corners.append(warped_corners)
+
+    all_corners = np.concatenate(all_corners)
+    min_xy = np.floor(all_corners.min(axis=0)).astype(int)
+    max_xy = np.ceil(all_corners.max(axis=0)).astype(int)
+    canvas_width, canvas_height = max_xy - min_xy + 1
+    if (canvas_width <= 0 or canvas_height <= 0
+            or canvas_width * canvas_height > 20_000_000):
+        raise ValueError("Estimated panorama canvas is empty or too large.")
+
+    translation = np.array([
+        [1.0, 0.0, -min_xy[0]],
+        [0.0, 1.0, -min_xy[1]],
+        [0.0, 0.0, 1.0],
+    ])
+    canvas_size = (int(canvas_width), int(canvas_height))
+    panorama = None
+    valid_canvas = np.zeros((canvas_height, canvas_width), dtype=bool)
+
+    for frame, H in zip(frames, transforms):
+        canvas_H = translation @ H
+        warped = cv2.warpPerspective(frame, canvas_H, canvas_size)
+        source_mask = np.full(frame.shape[:2], 255, dtype=np.uint8)
+        warped_mask = cv2.warpPerspective(
+            source_mask, canvas_H, canvas_size, flags=cv2.INTER_NEAREST
+        )
+        new_valid = warped_mask > 0
+        if panorama is None:
+            panorama = warped
+            valid_canvas = new_valid
+            continue
+
+        existing_mask = valid_canvas.astype(np.uint8) * 255
+        new_mask = new_valid.astype(np.uint8) * 255
+        distance_existing = cv2.distanceTransform(
+            existing_mask, cv2.DIST_L2, 3
+        )
+        distance_new = cv2.distanceTransform(new_mask, cv2.DIST_L2, 3)
+
+        overlap = valid_canvas & new_valid
+        alpha_existing = np.zeros((canvas_height, canvas_width), dtype=np.float32)
+        alpha_existing[valid_canvas & ~new_valid] = 1.0
+        denominator = distance_existing + distance_new
+        alpha_existing[overlap] = (
+            distance_existing[overlap] / (denominator[overlap] + 1e-6)
+        )
+        panorama = color_pyr_blend(
+            panorama, warped, alpha_existing, levels=5
+        )
+        valid_canvas |= new_valid
+
+    return panorama
+
+
+def panorama_stitch(video_path: str | None = None) -> np.ndarray:
+    """Build and return a panorama from the configured rotation video."""
+    frames = _load_panorama_frames(video_path)
+    return _stitch_panorama_frames(frames)
+
+
+def compare_panorama_stitcher(
+    video_path: str | None = None,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return (project panorama, cv2.Stitcher panorama) for qualitative review."""
+    frames = _load_panorama_frames(video_path)
+    project_panorama = _stitch_panorama_frames(frames)
+    status, stitcher_panorama = cv2.Stitcher_create().stitch(frames)
+    if status != cv2.Stitcher_OK or stitcher_panorama is None:
+        raise RuntimeError(f"cv2.Stitcher comparison failed with status {status}.")
+    return project_panorama, stitcher_panorama
 
 def load_video_frames(video_path: str) -> list[np.ndarray]:
     """Load keyframes (every fifth frame) as a BGR image array for Stage 3 processing."""

@@ -67,8 +67,12 @@ ECE4580_Final_Project/
 ├── test_stages.py
 ├── data/
 │   ├── calibration/
-│   ├── translation.MOV
-│   ├── rotation.MOV
+│   ├── clips_processed/
+│       ├── translation.mp4
+│       ├── rotation.mp4
+│   ├── clips_raw/
+│       ├── translation.MOV
+│       ├── rotation.MOV
 │   └── public/
 │       ├── rgb/
 │       ├── rgb.txt
@@ -134,8 +138,8 @@ SQUARE_MM = 25.0
 ### Video Paths
 
 ```python
-TRANSLATION_VIDEO = DATA / 'translation.MOV'
-ROTATION_VIDEO = DATA / 'rotation.MOV'
+TRANSLATION_VIDEO = DATA / 'translation.mp4'
+ROTATION_VIDEO = DATA / 'rotation.mp4'
 ```
 
 ### Feature Detection Parameters
