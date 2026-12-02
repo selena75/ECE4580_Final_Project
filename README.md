@@ -1,2 +1,287 @@
 # ECE 4580 Default Final Project
 #### Maika Hirata, Qingyan Lin, Soyoung Moon
+
+Georgia Tech | ECE 4580 Computer Vision | Fall 2026
+
+## Project Overview
+
+This project reconstructs camera motion and a sparse 3D point cloud from monocular images and videos. The pipeline is evaluated using our own captured videos and the TUM RGB-D `freiburg1_xyz` public dataset with ground-truth camera poses.
+
+## Project Stages
+
+### Stage 1 — Camera Calibration
+
+- Detect checkerboard corners from calibration images.
+- Estimate camera intrinsic and extrinsic parameters using Zhang's calibration method.
+- Estimate radial distortion coefficients.
+- Refine camera parameters through nonlinear optimization.
+- Compare calibration results with OpenCV.
+- Evaluate reprojection errors before and after refinement.
+
+### Stage 2 — Feature Detection and Matching
+
+- Extract keyframes from videos and the public dataset.
+- Resize and undistort images using the corresponding camera parameters.
+- Detect and describe features using:
+  - Custom Harris corner detector with normalized patch descriptors
+  - SIFT
+  - ORB
+- Perform nearest-neighbor matching, Lowe's ratio test, and mutual cross-checking.
+- Compare keypoint counts, matching counts, and geometric inlier ratios.
+- Generate feature matching visualizations.
+
+### Stage 3 — Robust Two-View Estimation
+
+- Estimate homography and fundamental matrices using RANSAC and a RANSAC variant.
+- Reject incorrect feature matches.
+- Evaluate RANSAC threshold sensitivity.
+- Generate geometric inlier masks.
+- Construct a panorama using the rotation video.
+
+### Stage 4 — Two-View Geometry and Triangulation
+
+- Compute the essential matrix.
+- Recover relative camera rotation and translation.
+- Select the correct camera pose using the cheirality test.
+- Reconstruct 3D points through triangulation.
+- Refine reconstructed 3D points and evaluate reprojection errors.
+
+### Stage 5 — Multi-View Reconstruction
+
+- Perform incremental Structure from Motion (SfM).
+- Estimate camera poses using Perspective-n-Point (PnP).
+- Merge feature tracks across multiple keyframes.
+- Reconstruct a sparse 3D point cloud.
+- Evaluate camera trajectory accuracy using Absolute Trajectory Error (ATE) and Relative Pose Error (RPE) on the public dataset.
+
+## Repository Structure
+
+```text
+ECE4580_Final_Project/
+├── README.md
+├── requirements.txt
+├── config.py
+├── run_all.py
+├── stage1_calibration.py
+├── stage2_features.py
+├── test_stages.py
+├── data/
+│   ├── calibration/
+│   ├── translation.MOV
+│   ├── rotation.MOV
+│   └── public/
+│       ├── rgb/
+│       ├── rgb.txt
+│       └── groundtruth.txt
+└── results/
+```
+
+### Python Files
+
+| File | Description |
+| --- | --- |
+| `run_all.py` | Main script for running the pipeline |
+| `config.py` | Dataset paths and processing parameters |
+| `stage1_calibration.py` | Camera calibration functions |
+| `stage2_features.py` | Feature detection, description, and matching functions |
+| `test_stages.py` | Synthetic tests for Stages 1 and 2 |
+| `requirements.txt` | Required Python packages |
+
+### Required libraries:
+
+- NumPy
+- SciPy
+- OpenCV
+- Matplotlib
+
+## Datasets
+
+### Self-Captured Dataset
+
+The self-captured dataset consists of:
+
+- 21 checkerboard calibration images.
+- One translation video.
+- One rotation video.
+
+The calibration images and videos are stored in `data/calibration/`.
+
+Calibration images and videos should be captured using the same physical camera, lens, and compatible camera settings.
+
+### Public Dataset
+
+The public dataset is TUM RGB-D Freiburg 1 XYZ (`freiburg1_xyz`).
+
+The following files are used:
+
+- `rgb/`: RGB images.
+- `rgb.txt`: Image timestamps.
+- `groundtruth.txt`: Ground-truth camera positions and orientations.
+
+Depth images are not required for the current monocular reconstruction pipeline.
+
+## Configuration
+
+All processing parameters and dataset paths are defined in `config.py`.
+
+### Camera Calibration Parameters
+
+```python
+PATTERN = (9, 6)
+SQUARE_MM = 25.0
+```
+
+### Video Paths
+
+```python
+TRANSLATION_VIDEO = DATA / 'translation.MOV'
+ROTATION_VIDEO = DATA / 'rotation.MOV'
+```
+
+### Feature Detection Parameters
+
+```python
+STRIDE = 10
+MAX_POINTS = 1500
+RATIO = 0.75
+```
+
+- `STRIDE`: Select one keyframe every ten frames.
+- `MAX_POINTS`: Target maximum number of feature points per image.
+- `RATIO`: Lowe's ratio test threshold.
+
+### Public Dataset Parameters
+
+```python
+PUBLIC_RGB = DATA / 'public' / 'rgb'
+
+PUBLIC_K = [
+    [517.3, 0.0, 318.6],
+    [0.0, 516.5, 255.3],
+    [0.0, 0.0, 1.0]
+]
+
+PUBLIC_DIST = [
+    0.2624,
+    -0.9531,
+    -0.0054,
+    0.0026,
+    1.1633
+]
+```
+
+The public dataset uses the provided Freiburg 1 RGB camera calibration parameters instead of the parameters calculated in Stage 1.
+
+## How to Run
+
+Run all commands from the directory containing `run_all.py`.
+
+### Run Stage 1
+
+```bash
+python run_all.py --stage 1
+```
+
+Stage 1 calculates the camera intrinsic matrix, radial distortion coefficients, and reprojection errors.
+
+The calibration results are automatically saved to:
+
+```text
+results/calibration.npz
+results/stage1_residuals.png
+```
+
+### Run Stage 2
+
+```bash
+python run_all.py --stage 2
+```
+
+Stage 2 automatically loads the calibration parameters generated by Stage 1 and processes:
+
+1. Translation video.
+2. Rotation video.
+3. Public dataset.
+
+There is no need to manually transfer calibration parameters between stages.
+
+Rerun Stage 1 if the calibration images or camera settings change.
+
+### Run All Implemented Stages
+
+```bash
+python run_all.py
+```
+
+Currently, this command executes Stage 1 followed by Stage 2.
+
+Stages 3–5 will be included after integration.
+
+### Run Synthetic Tests
+
+```bash
+python test_stages.py
+```
+
+This verifies the camera calibration and feature matching implementations using synthetic data.
+
+## Output Files
+
+All experimental results are automatically saved in `results/`.
+
+| File | Description |
+| --- | --- |
+| `calibration.npz` | Camera calibration parameters |
+| `stage1_residuals.png` | Calibration reprojection error comparison |
+| `<dataset>_K.npy` | Intrinsic matrix at the processing resolution |
+| `<dataset>_keypoints.csv` | Keypoint counts |
+| `<dataset>_matches.csv` | Feature matching statistics |
+| `<dataset>_<method>_putative.png` | Candidate feature match visualization |
+| `<dataset>_<method>_inliers.png` | Geometric inlier visualization |
+
+Dataset names:
+
+- `translation`
+- `rotation`
+- `public`
+
+Feature detection methods:
+
+- `Harris`
+- `SIFT`
+- `ORB`
+
+Inlier visualizations and inlier ratios will be available after Stage 3 integration.
+
+## Stage Integration
+
+Stage 1 provides the camera intrinsic matrix and distortion coefficients required by the subsequent stages.
+
+Stage 2 provides keypoints, descriptors, and corresponding image points for geometric estimation in Stage 3.
+
+The following parameters in `config.py` are reserved for Stage 3 integration:
+
+```python
+F_INLIERS = None
+H_INLIERS = None
+```
+
+These callbacks should accept two arrays of corresponding 2D image points and return a Boolean inlier mask.
+
+Until Stage 3 is integrated, the following terminal message is expected:
+
+```text
+Inlier ratios and figures pending Stage 3 estimator.
+```
+
+## Dataset Reference
+
+TUM RGB-D Benchmark:
+
+https://vision.in.tum.de/data/datasets/rgbd-dataset
+
+Sequence: `freiburg1_xyz`
+
+J. Sturm et al., "A Benchmark for the Evaluation of RGB-D SLAM Systems," IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2012.
+
+The public dataset should be used in accordance with its original redistribution and attribution terms.
