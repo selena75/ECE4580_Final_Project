@@ -310,6 +310,96 @@ def ransac_homography(src, dst, thresh=3.0, iters=2000, seed=0):
     return dlt_homography(src[inliers], dst[inliers]), inliers
 
 
+def symmetric_epipolar_distance(F, pts1, pts2):
+    """Return the symmetric pixel distance to the epipolar lines for paired points."""
+    F = np.asarray(F, dtype=float)
+    pts1 = np.asarray(pts1, dtype=float)
+    pts2 = np.asarray(pts2, dtype=float)
+    if F.shape != (3, 3):
+        raise ValueError("F must have shape (3, 3).")
+    if (pts1.ndim != 2 or pts2.ndim != 2
+            or pts1.shape[1:] != (2,) or pts2.shape[1:] != (2,)):
+        raise ValueError("pts1 and pts2 must have shape (N, 2).")
+    if len(pts1) != len(pts2):
+        raise ValueError("pts1 and pts2 must contain the same number of points.")
+    if not np.isfinite(F).all() or not np.isfinite(pts1).all() or not np.isfinite(pts2).all():
+        raise ValueError("F and point coordinates must be finite.")
+
+    x1 = np.column_stack((pts1, np.ones(len(pts1))))
+    x2 = np.column_stack((pts2, np.ones(len(pts2))))
+    lines2 = x1 @ F.T
+    lines1 = x2 @ F
+    residual = np.einsum("ij,ij->i", x2, lines2)
+    norm1 = np.linalg.norm(lines1[:, :2], axis=1)
+    norm2 = np.linalg.norm(lines2[:, :2], axis=1)
+    distance = np.full(len(pts1), np.inf)
+    valid = (norm1 > np.finfo(float).eps) & (norm2 > np.finfo(float).eps)
+    distance[valid] = np.sqrt(
+        (residual[valid] / norm1[valid]) ** 2
+        + (residual[valid] / norm2[valid]) ** 2
+    )
+    return distance
+
+
+def ransac_fundamental(
+    pts1, pts2, thresh=3.0, iters=2000, seed=0, confidence=0.99,
+):
+    """Estimate F with adaptive 8-point RANSAC; return (F, inlier_mask)."""
+    pts1 = np.asarray(pts1, dtype=float)
+    pts2 = np.asarray(pts2, dtype=float)
+    if (pts1.ndim != 2 or pts2.ndim != 2
+            or pts1.shape[1:] != (2,) or pts2.shape[1:] != (2,)):
+        raise ValueError("pts1 and pts2 must have shape (N, 2).")
+    if len(pts1) != len(pts2) or len(pts1) < 8:
+        raise ValueError("At least eight paired points are required.")
+    if not np.isfinite(pts1).all() or not np.isfinite(pts2).all():
+        raise ValueError("Point coordinates must be finite.")
+    if thresh <= 0 or iters < 1 or not 0 < confidence < 1:
+        raise ValueError("thresh, iters, and confidence must be valid positive values.")
+
+    rng = np.random.default_rng(seed)
+    best_mask = np.zeros(len(pts1), dtype=bool)
+    best_error = np.inf
+    iteration_limit = iters
+    for iteration in range(iters):
+        if iteration >= iteration_limit:
+            break
+        sample = rng.choice(len(pts1), 8, replace=False)
+        try:
+            candidate = eight_point_normalized(pts1[sample], pts2[sample])
+        except (ValueError, np.linalg.LinAlgError):
+            continue
+
+        errors = symmetric_epipolar_distance(candidate, pts1, pts2)
+        inliers = errors <= thresh
+        error = errors[inliers].sum()
+        if inliers.sum() > best_mask.sum() or (
+            inliers.sum() == best_mask.sum() and error < best_error
+        ):
+            best_mask = inliers
+            best_error = error
+            required_iters = compute_iter_count(
+                float(inliers.mean()), 8, p=confidence
+            )
+            iteration_limit = min(
+                iteration_limit, max(iteration + 1, required_iters)
+            )
+
+    if best_mask.sum() < 8:
+        raise ValueError("RANSAC could not find a valid fundamental matrix.")
+
+    F = eight_point_normalized(pts1[best_mask], pts2[best_mask])
+    errors = symmetric_epipolar_distance(F, pts1, pts2)
+    inliers = errors <= thresh
+    if inliers.sum() < 8:
+        raise ValueError("Fundamental-matrix refit has fewer than eight inliers.")
+    F = eight_point_normalized(pts1[inliers], pts2[inliers])
+    inliers = symmetric_epipolar_distance(F, pts1, pts2) <= thresh
+    if inliers.sum() < 8:
+        raise ValueError("Final fundamental-matrix fit has fewer than eight inliers.")
+    return F, inliers
+
+
 def _prepare_panorama_frames(frames):
     if len(frames) < 2:
         raise ValueError("At least two frames are required to make a panorama.")
@@ -319,7 +409,7 @@ def _prepare_panorama_frames(frames):
         if frame is None or frame.ndim != 3 or frame.shape[2] != 3:
             raise ValueError("Panorama frames must be color images with 3 channels.")
         height, width = frame.shape[:2]
-        scale = min(1.0, 1280 / width, 720 / height)
+        scale = min(1.0, 640 / width, 360 / height)
         if scale < 1.0:
             size = (round(width * scale), round(height * scale))
             frame = cv2.resize(frame, size, interpolation=cv2.INTER_AREA)
@@ -577,3 +667,356 @@ def laplacian_pyr_blend(
         result = cv2.pyrUp(result, dstsize=level_size) + blended_lap[level]
 
     return np.rint(np.clip(result, 0, 255)).astype(np.uint8)
+
+def run_stage3(
+    frames,
+    ids,
+    label,
+    output="results",
+    ratio=0.75,
+    rotation_video_path=None,
+    include_panorama=True,
+):
+    """Run Stage 3 estimators and save threshold-sensitivity and panorama reports."""
+    import csv
+    from pathlib import Path
+    from time import perf_counter
+
+    import matplotlib
+    matplotlib.use("Agg", force=True)
+    import matplotlib.pyplot as plt
+    from stage2_features import features, match_descriptors
+
+    start = perf_counter()
+    if len(frames) < 2:
+        raise ValueError("Stage 3 needs at least two frames.")
+    if len(ids) != len(frames):
+        raise ValueError("ids must contain one entry per frame.")
+    if not 0 < ratio < 1:
+        raise ValueError("ratio must be between 0 and 1.")
+
+    out = Path(output)
+    out.mkdir(parents=True, exist_ok=True)
+    methods = ("Harris", "SIFT", "ORB")
+    thresholds = (1.0, 2.0, 3.0, 4.0, 5.0, 8.0)
+    max_iterations = 2000
+    confidence = 0.99
+    feature_cache = {
+        method: [features(frame, method) for frame in frames]
+        for method in methods
+    }
+
+    matched_pairs = []
+    for method in methods:
+        data = feature_cache[method]
+        for index in range(len(frames) - 1):
+            points1, descriptors1 = data[index]
+            points2, descriptors2 = data[index + 1]
+            matches = match_descriptors(
+                descriptors1, descriptors2, method, ratio=ratio
+            )
+            matched_pairs.append({
+                "method": method,
+                "index": index,
+                "points1": points1,
+                "points2": points2,
+                "matches": matches,
+            })
+
+    pair_rows = []
+    fundamental_fits = []
+    sweep_pair = max(matched_pairs, key=lambda pair: len(pair["matches"]))
+
+    for pair in matched_pairs:
+        method = pair["method"]
+        index = pair["index"]
+        points1 = pair["points1"]
+        points2 = pair["points2"]
+        matches = pair["matches"]
+        matched1 = points1[matches[:, 0]]
+        matched2 = points2[matches[:, 1]]
+        row = {
+            "method": method,
+            "frame1": ids[index],
+            "frame2": ids[index + 1],
+            "putative_matches": len(matches),
+            "homography_inliers": "",
+            "homography_inlier_ratio": "",
+            "homography_mean_error_px": "",
+            "homography_required_iterations": "",
+            "homography_status": "",
+            "fundamental_inliers": "",
+            "fundamental_inlier_ratio": "",
+            "fundamental_mean_symmetric_epipolar_distance_px": "",
+            "fundamental_required_iterations": "",
+            "fundamental_status": "",
+        }
+
+        if len(matches) >= 4:
+            try:
+                H, h_inliers = ransac_homography(
+                    matched1, matched2, thresh=3.0, iters=max_iterations
+                )
+                projected, valid = _project_homography(matched1, H)
+                h_errors = np.full(len(matches), np.inf)
+                h_errors[valid] = np.linalg.norm(
+                    projected[valid] - matched2[valid], axis=1
+                )
+                h_inliers = h_errors <= 3.0
+                h_ratio = float(h_inliers.mean())
+                row.update({
+                    "homography_inliers": int(h_inliers.sum()),
+                    "homography_inlier_ratio": h_ratio,
+                    "homography_mean_error_px": float(h_errors[h_inliers].mean()),
+                    "homography_required_iterations": compute_iter_count(
+                        h_ratio, 4, p=confidence
+                    ),
+                    "homography_status": "ok",
+                })
+            except (ValueError, np.linalg.LinAlgError) as exc:
+                row["homography_status"] = str(exc)
+        else:
+            row["homography_status"] = "fewer than four putative matches"
+
+        if len(matches) >= 8:
+            try:
+                F, f_inliers = ransac_fundamental(
+                    matched1,
+                    matched2,
+                    thresh=3.0,
+                    iters=max_iterations,
+                    seed=index,
+                    confidence=confidence,
+                )
+                f_errors = symmetric_epipolar_distance(F, matched1, matched2)
+                f_inliers = f_errors <= 3.0
+                f_ratio = float(f_inliers.mean())
+                mean_f_error = float(f_errors[f_inliers].mean())
+                row.update({
+                    "fundamental_inliers": int(f_inliers.sum()),
+                    "fundamental_inlier_ratio": f_ratio,
+                    "fundamental_mean_symmetric_epipolar_distance_px": mean_f_error,
+                    "fundamental_required_iterations": compute_iter_count(
+                        f_ratio, 8, p=confidence
+                    ),
+                    "fundamental_status": "ok",
+                })
+                fundamental_fits.append({
+                    "method": method,
+                    "frame1": ids[index],
+                    "frame2": ids[index + 1],
+                    "putative_matches": len(matches),
+                    "inliers": int(f_inliers.sum()),
+                    "inlier_ratio": f_ratio,
+                    "mean_error": mean_f_error,
+                })
+            except (ValueError, np.linalg.LinAlgError) as exc:
+                row["fundamental_status"] = str(exc)
+        else:
+            row["fundamental_status"] = "fewer than eight putative matches"
+        pair_rows.append(row)
+
+    pair_path = out / f"{label}_stage3_pairs.csv"
+    with pair_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=pair_rows[0].keys())
+        writer.writeheader()
+        writer.writerows(pair_rows)
+
+    if len(sweep_pair["matches"]) < 8:
+        raise ValueError(
+            "No adjacent pair has enough matches for the Stage 3 threshold sweep."
+        )
+    index = sweep_pair["index"]
+    matched1 = sweep_pair["points1"][sweep_pair["matches"][:, 0]]
+    matched2 = sweep_pair["points2"][sweep_pair["matches"][:, 1]]
+    sweep_rows = []
+    for threshold in thresholds:
+        try:
+            H, h_inliers = ransac_homography(
+                matched1, matched2, thresh=threshold, iters=max_iterations
+            )
+            projected, valid = _project_homography(matched1, H)
+            h_errors = np.full(len(matched1), np.inf)
+            h_errors[valid] = np.linalg.norm(
+                projected[valid] - matched2[valid], axis=1
+            )
+            h_inliers = h_errors <= threshold
+            sweep_rows.append({
+                "method": sweep_pair["method"],
+                "frame1": ids[index],
+                "frame2": ids[index + 1],
+                "model": "homography",
+                "threshold_px": threshold,
+                "inlier_count": int(h_inliers.sum()),
+                "inlier_ratio": float(h_inliers.mean()),
+                "mean_inlier_error_px": float(h_errors[h_inliers].mean()),
+                "sample_size": 4,
+                "confidence": confidence,
+                "required_iterations": compute_iter_count(
+                    float(h_inliers.mean()), 4, p=confidence
+                ),
+                "iteration_cap": max_iterations,
+                "status": "ok",
+            })
+        except (ValueError, np.linalg.LinAlgError) as exc:
+            sweep_rows.append({
+                "method": sweep_pair["method"],
+                "frame1": ids[index],
+                "frame2": ids[index + 1],
+                "model": "homography",
+                "threshold_px": threshold,
+                "inlier_count": "",
+                "inlier_ratio": "",
+                "mean_inlier_error_px": "",
+                "sample_size": 4,
+                "confidence": confidence,
+                "required_iterations": "",
+                "iteration_cap": max_iterations,
+                "status": str(exc),
+            })
+
+        try:
+            F, f_inliers = ransac_fundamental(
+                matched1,
+                matched2,
+                thresh=threshold,
+                iters=max_iterations,
+                seed=index,
+                confidence=confidence,
+            )
+            f_errors = symmetric_epipolar_distance(F, matched1, matched2)
+            f_inliers = f_errors <= threshold
+            sweep_rows.append({
+                "method": sweep_pair["method"],
+                "frame1": ids[index],
+                "frame2": ids[index + 1],
+                "model": "fundamental",
+                "threshold_px": threshold,
+                "inlier_count": int(f_inliers.sum()),
+                "inlier_ratio": float(f_inliers.mean()),
+                "mean_inlier_error_px": float(f_errors[f_inliers].mean()),
+                "sample_size": 8,
+                "confidence": confidence,
+                "required_iterations": compute_iter_count(
+                    float(f_inliers.mean()), 8, p=confidence
+                ),
+                "iteration_cap": max_iterations,
+                "status": "ok",
+            })
+        except (ValueError, np.linalg.LinAlgError) as exc:
+            sweep_rows.append({
+                "method": sweep_pair["method"],
+                "frame1": ids[index],
+                "frame2": ids[index + 1],
+                "model": "fundamental",
+                "threshold_px": threshold,
+                "inlier_count": "",
+                "inlier_ratio": "",
+                "mean_inlier_error_px": "",
+                "sample_size": 8,
+                "confidence": confidence,
+                "required_iterations": "",
+                "iteration_cap": max_iterations,
+                "status": str(exc),
+            })
+
+    sweep_path = out / f"{label}_stage3_threshold_sweep.csv"
+    with sweep_path.open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=sweep_rows[0].keys())
+        writer.writeheader()
+        writer.writerows(sweep_rows)
+
+    figure, (count_axis, error_axis) = plt.subplots(2, 1, figsize=(8, 8))
+    for model in ("homography", "fundamental"):
+        model_rows = [
+            row for row in sweep_rows
+            if row["model"] == model and row["status"] == "ok"
+        ]
+        if model_rows:
+            x = [row["threshold_px"] for row in model_rows]
+            count_axis.plot(
+                x, [row["inlier_count"] for row in model_rows],
+                marker="o", label=model,
+            )
+            error_axis.plot(
+                x, [row["mean_inlier_error_px"] for row in model_rows],
+                marker="o", label=model,
+            )
+    count_axis.set_ylabel("Inlier count")
+    error_axis.set_ylabel("Mean inlier model error (pixels)")
+    error_axis.set_xlabel("RANSAC pixel threshold")
+    count_axis.legend()
+    error_axis.legend()
+    figure.suptitle(
+        f"Stage 3 threshold sensitivity: {sweep_pair['method']} "
+        f"frames {ids[index]}-{ids[index + 1]}"
+    )
+    figure.tight_layout()
+    sweep_figure_path = out / f"{label}_stage3_threshold_sweep.png"
+    figure.savefig(sweep_figure_path, dpi=160)
+    plt.close(figure)
+
+    if not fundamental_fits:
+        raise ValueError(
+            f"No valid fundamental-matrix fit was found; see {pair_path} for pair statuses."
+        )
+    best_fit = max(fundamental_fits, key=lambda fit: fit["inliers"])
+    with (out / f"{label}_stage3_summary.csv").open("w", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=best_fit.keys())
+        writer.writeheader()
+        writer.writerow(best_fit)
+
+    for method in methods:
+        method_rows = [
+            row for row in pair_rows
+            if row["method"] == method and row["fundamental_inlier_ratio"] != ""
+        ]
+        if method_rows:
+            mean_ratio = np.mean([
+                row["fundamental_inlier_ratio"] for row in method_rows
+            ])
+            print(f"{method} mean fundamental inlier ratio: {mean_ratio:.3f}")
+    print(
+        "Final F:",
+        best_fit["method"],
+        f"frames {best_fit['frame1']}-{best_fit['frame2']},",
+        f"{best_fit['inliers']}/{best_fit['putative_matches']} inliers,",
+        f"mean symmetric epipolar distance "
+        f"{best_fit['mean_error']:.3f} px",
+    )
+    print(
+        f"RANSAC uses N=ceil(log(1-p)/log(1-w^n)) with p={confidence}; "
+        f"the required iteration counts and {max_iterations}-iteration cap "
+        "are recorded in the CSV reports."
+    )
+
+    if include_panorama:
+        project_panorama, stitcher_panorama = compare_panorama_stitcher(
+            rotation_video_path
+        )
+        project_path = out / f"{label}_stage3_panorama.png"
+        stitcher_path = out / f"{label}_stage3_opencv_stitcher.png"
+        if not cv2.imwrite(str(project_path), project_panorama):
+            raise OSError(f"Could not write panorama image: {project_path}")
+        if not cv2.imwrite(str(stitcher_path), stitcher_panorama):
+            raise OSError(f"Could not write comparison image: {stitcher_path}")
+
+        figure, axes = plt.subplots(1, 2, figsize=(14, 6))
+        axes[0].imshow(cv2.cvtColor(project_panorama, cv2.COLOR_BGR2RGB))
+        axes[0].set_title("Project panorama")
+        axes[1].imshow(cv2.cvtColor(stitcher_panorama, cv2.COLOR_BGR2RGB))
+        axes[1].set_title("OpenCV Stitcher")
+        for axis in axes:
+            axis.axis("off")
+        figure.tight_layout()
+        comparison_path = out / f"{label}_stage3_panorama_comparison.png"
+        figure.savefig(comparison_path, dpi=160)
+        plt.close(figure)
+        print("Panorama and qualitative OpenCV comparison saved to", comparison_path)
+
+    print("Stage 3 seconds:", perf_counter() - start)
+    return {
+        "pairs": pair_rows,
+        "threshold_sweep": sweep_rows,
+        "summary": best_fit,
+    }

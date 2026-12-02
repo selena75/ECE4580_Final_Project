@@ -5,11 +5,12 @@ matplotlib.use('Agg')
 import config as c
 from stage1_calibration import run_stage1
 from stage2_features import extract_keyframes, load_public_frames, run_stage2
+from stage3_estimation import run_stage3
 
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--stage', choices=['1', '2', 'all'], default='all')
+    parser.add_argument('--stage', choices=['1', '2', '3', 'all'], default='all')
     args = parser.parse_args()
     c.OUTPUT.mkdir(parents=True, exist_ok=True)
     if args.stage in ('1', 'all'):
@@ -18,7 +19,7 @@ def main():
         if not c.CALIB_DIR.is_dir():
             parser.error(f'Missing calibration folder: {c.CALIB_DIR}')
         run_stage1(c.CALIB_DIR, c.SQUARE_MM, c.PATTERN, c.OUTPUT)
-    if args.stage in ('2', 'all'):
+    if args.stage in ('2', '3', 'all'):
         cal_path = c.OUTPUT / 'calibration.npz'
         for label, video, estimator in [('translation', c.TRANSLATION_VIDEO, c.F_INLIERS), ('rotation', c.ROTATION_VIDEO, c.H_INLIERS)]:
             if not video.is_file():
@@ -28,12 +29,33 @@ def main():
                 parser.error('Run Stage 1 before processing your videos.')
             with np.load(cal_path) as cal:
                 frames, ids, K = extract_keyframes(video, cal['K'], cal['dist'], cal['size'], stride=c.STRIDE)
-            run_stage2(frames, ids, label, c.OUTPUT, estimator, ratio=c.RATIO)
+            if args.stage in ('2', 'all'):
+                run_stage2(frames, ids, label, c.OUTPUT, estimator, ratio=c.RATIO)
+            if args.stage in ('3', 'all'):
+                run_stage3(
+                    frames,
+                    ids,
+                    label,
+                    c.OUTPUT,
+                    ratio=c.RATIO,
+                    rotation_video_path=c.ROTATION_VIDEO,
+                    include_panorama=(label == 'rotation'),
+                )
             np.save(c.OUTPUT / f'{label}_K.npy', K)
         if c.PUBLIC_RGB.is_dir() and c.PUBLIC_K is not None and c.PUBLIC_DIST is not None:
             paths = sorted(p for p in c.PUBLIC_RGB.iterdir() if p.suffix.lower() in ('.png', '.jpg', '.jpeg'))
             frames, ids, K = load_public_frames(paths, np.asarray(c.PUBLIC_K, float), c.PUBLIC_DIST, stride=c.STRIDE)
-            run_stage2(frames, ids, 'public', c.OUTPUT, c.F_INLIERS, ratio=c.RATIO)
+            if args.stage in ('2', 'all'):
+                run_stage2(frames, ids, 'public', c.OUTPUT, c.F_INLIERS, ratio=c.RATIO)
+            if args.stage in ('3', 'all'):
+                run_stage3(
+                    frames,
+                    ids,
+                    'public',
+                    c.OUTPUT,
+                    ratio=c.RATIO,
+                    include_panorama=False,
+                )
             np.save(c.OUTPUT / 'public_K.npy', K)
         else:
             print('Skipping public dataset: configure PUBLIC_RGB, PUBLIC_K and PUBLIC_DIST.')
