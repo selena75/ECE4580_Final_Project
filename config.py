@@ -6,8 +6,8 @@ OUTPUT = ROOT / 'results'
 CALIB_DIR = DATA / 'calibration'
 PATTERN = (9, 6)  # Inner corners, not squares
 SQUARE_MM = 25.0  
-TRANSLATION_VIDEO = DATA / 'translation.mp4'
-ROTATION_VIDEO = DATA / 'rotation.mp4'
+TRANSLATION_VIDEO = DATA / 'clips_processed/translation.mp4'
+ROTATION_VIDEO = DATA / 'clips_processed/rotation.mp4'
 STRIDE = 10
 RATIO = 0.75
 # TUM RGB-D Freiburg 1 XYZ
