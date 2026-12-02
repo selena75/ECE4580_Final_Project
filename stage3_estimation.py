@@ -1,6 +1,13 @@
 # Stage 3: Robust two-view estimation
 import numpy as np
 import cv2
+from stage2_features import features, match_descriptors
+import csv
+from pathlib import Path
+from time import perf_counter
+import matplotlib
+import matplotlib.pyplot as plt
+from stage2_features import features, match_descriptors
 
 # Stage 3
 def ransac_line(pts, thresh, iters, seed=0):
@@ -423,8 +430,6 @@ def _load_panorama_frames(video_path):
     return _prepare_panorama_frames(load_video_frames(str(video_path)))
 
 def _stitch_panorama_frames(frames):
-    from stage2_features import features, match_descriptors
-
     gray_frames = [
         cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in frames
     ]
@@ -678,14 +683,8 @@ def run_stage3(
     include_panorama=True,
 ):
     """Run Stage 3 estimators and save threshold-sensitivity and panorama reports."""
-    import csv
-    from pathlib import Path
-    from time import perf_counter
 
-    import matplotlib
     matplotlib.use("Agg", force=True)
-    import matplotlib.pyplot as plt
-    from stage2_features import features, match_descriptors
 
     start = perf_counter()
     if len(frames) < 2:
