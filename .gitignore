@@ -1,4 +1,4 @@
-# Python
+# Python environment
 __pycache__/
 *.pyc
 .venv/
@@ -7,14 +7,3 @@ ece4580/
 
 # macOS
 .DS_Store
-
-# Large datasets
-data/public/
-*.MOV
-*.mov
-*.mp4
-*.tgz
-*.zip
-
-# Generated results
-results/
