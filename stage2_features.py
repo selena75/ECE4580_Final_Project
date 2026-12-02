@@ -82,7 +82,14 @@ def plot_matches(im1,im2,p1,p2,matches,mask=None,title='Putative matches',path=N
     plt.close(fig)
 
 
-def run_stage2(frames,ids,label,output='results',inlier_estimator=None,ratio=0.75):
+def run_stage2(
+    frames,
+    ids,
+    label,
+    output='results/stage2',
+    inlier_estimator=None,
+    ratio=0.75
+):
     import csv
     start=perf_counter(); out=Path(output); out.mkdir(parents=True,exist_ok=True); cache={}; rows=[]; frame_rows=[]; pair_data={}
     for method in ('Harris','SIFT','ORB'):

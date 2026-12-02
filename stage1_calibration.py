@@ -103,7 +103,12 @@ def calibrate_zhang(X,obs,zero_skew=False):
     return dict(K=K,dist=d,poses=ps,K_initial=K0,before=errors(p0),after=errors(fit.x),converged=fit.success,message=fit.message)
 
 
-def run_stage1(folder, square_mm, pattern=(9,6), output='results'):
+def run_stage1(
+    folder, 
+    square_mm, 
+    pattern=(9,6), 
+    output='results/stage1'
+):
     start=perf_counter(); out=Path(output); out.mkdir(parents=True,exist_ok=True)
     X,obs,size,names=collect_corners(folder,pattern,square_mm)
     result=calibrate_zhang(X,obs,zero_skew=False)

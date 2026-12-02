@@ -47,6 +47,7 @@ def ransac_line(pts, thresh, iters, seed=0):
 
     return line, inlier_mask
 
+
 def line_through(p1, p2):
     """Line (n, c) through two points, n a unit normal; None if the points coincide."""
     p1 = np.asarray(p1, dtype=float)
@@ -68,6 +69,7 @@ def line_through(p1, p2):
 
     return n, c
 
+
 def point_line_dist(pts, line):
     """Perpendicular distance of each row of pts (N, 2) to the line (n, c)."""
     pts = np.asarray(pts, dtype=float)
@@ -75,6 +77,7 @@ def point_line_dist(pts, line):
 
     # Calculate the dot product of every pt with normal vector, then evaluate the line equation for each point
     return np.abs(pts @ n + c)
+
 
 def fit_line_ls(pts):
     """Total-least-squares line (n, c) through pts (N, 2)."""
@@ -94,13 +97,15 @@ def fit_line_ls(pts):
 
     return n, c
 
+
 def compute_iter_count(w, n, p=0.99):
     """Smallest integer N such that (1 - w**n)**N <= 1 - p."""
     # Copied and modified from lecture 13 notebook AKA ransac_iters in HW4
     w = np.clip(w, 1e-3, 0.999)
     return int(np.ceil(np.log(1 - p) / np.log(1 - w**n))) # Make sure we return the smallest integer 
                                                         # instead of a floating point number
-                                                        
+
+
 def msac_line(pts, thresh, iters, seed=0):
     """
     Returns (line, inlier_mask): the line refit on the best consensus set, and the inliers of that refit line.
@@ -136,6 +141,7 @@ def msac_line(pts, thresh, iters, seed=0):
     inlier_mask = point_line_dist(pts, line) <= thresh  # Recompute the mask after refitting
 
     return line, inlier_mask
+
 
 """Minimal solver 1: 4-point DLT for a homography H"""
 def dlt_homography(src, dst, normalize=True):
@@ -183,6 +189,7 @@ def dlt_homography(src, dst, normalize=True):
         raise ValueError("Point correspondences do not determine a homography.")
     return H / scale
 
+
 def four_point_dlt(src, dst):
     """Estimate a homography from exactly four point correspondences."""
     src = np.asarray(src, dtype=float)
@@ -190,6 +197,7 @@ def four_point_dlt(src, dst):
     if src.shape != (4, 2) or dst.shape != (4, 2):
         raise ValueError("src and dst must each have shape (4, 2).")
     return dlt_homography(src, dst)
+
 
 """Minimal solver 2: Normalized 8-point algorithm for fundamental matrix F (with rank-2 enforcement)"""
 def normalize_pts(p):
@@ -208,6 +216,7 @@ def normalize_pts(p):
     T = np.array([[s, 0, -s*c[0]], [0, s, -s*c[1]], [0, 0, 1]])
     ph = np.column_stack([p, np.ones(len(p))]) @ T.T
     return ph[:, :2], T
+
 
 def eight_point_normalized(pts1, pts2):
     """Estimate a rank-2 fundamental matrix from at least eight point pairs."""
@@ -247,6 +256,7 @@ def eight_point_normalized(pts1, pts2):
     if scale <= np.finfo(float).eps:
         raise ValueError("Point correspondences do not determine a fundamental matrix.")
     return F / scale
+
 
 """Panorama stitch from rotation clip"""
 def _project_homography(points, H):
@@ -423,6 +433,7 @@ def _prepare_panorama_frames(frames):
         prepared.append(frame)
     return prepared
 
+
 def _load_panorama_frames(video_path):
     if video_path is None:
         from config import ROTATION_VIDEO
@@ -531,10 +542,12 @@ def _stitch_panorama_frames(frames):
 
     return panorama
 
+
 def panorama_stitch(video_path: str | None = None) -> np.ndarray:
     """Build and return a panorama from the configured rotation video."""
     frames = _load_panorama_frames(video_path)
     return _stitch_panorama_frames(frames)
+
 
 def compare_panorama_stitcher(
     video_path: str | None = None,
@@ -546,6 +559,7 @@ def compare_panorama_stitcher(
     if status != cv2.Stitcher_OK or stitcher_panorama is None:
         raise RuntimeError(f"cv2.Stitcher comparison failed with status {status}.")
     return project_panorama, stitcher_panorama
+
 
 def load_video_frames(video_path: str) -> list[np.ndarray]:
     """Load keyframes (every fifth frame) as a BGR image array for Stage 3 processing."""
@@ -572,6 +586,7 @@ def load_video_frames(video_path: str) -> list[np.ndarray]:
     if not frames:
         raise ValueError(f"Video contains no readable frames: {video_path}")
     return frames
+
 
 def laplacian_pyr_blend(
     img_a: np.ndarray,
@@ -673,11 +688,12 @@ def laplacian_pyr_blend(
 
     return np.rint(np.clip(result, 0, 255)).astype(np.uint8)
 
+
 def run_stage3(
     frames,
     ids,
     label,
-    output="results",
+    output="results/stage3",
     ratio=0.75,
     rotation_video_path=None,
     include_panorama=True,
