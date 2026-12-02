@@ -1,7 +1,6 @@
 # Stage 3: Robust two-view estimation
 import numpy as np
 import cv2
-import sys
 
 # Stage 3
 def ransac_line(pts, thresh, iters, seed=0):
@@ -327,13 +326,11 @@ def _prepare_panorama_frames(frames):
         prepared.append(frame)
     return prepared
 
-
 def _load_panorama_frames(video_path):
     if video_path is None:
         from config import ROTATION_VIDEO
         video_path = ROTATION_VIDEO
     return _prepare_panorama_frames(load_video_frames(str(video_path)))
-
 
 def _stitch_panorama_frames(frames):
     from stage2_features import features, match_descriptors
@@ -432,24 +429,22 @@ def _stitch_panorama_frames(frames):
         alpha_existing[overlap] = (
             distance_existing[overlap] / (denominator[overlap] + 1e-6)
         )
-        panorama = color_pyr_blend(
+        panorama = laplacian_pyr_blend(
             panorama, warped, alpha_existing, levels=5
         )
         valid_canvas |= new_valid
 
     return panorama
 
-
 def panorama_stitch(video_path: str | None = None) -> np.ndarray:
     """Build and return a panorama from the configured rotation video."""
     frames = _load_panorama_frames(video_path)
     return _stitch_panorama_frames(frames)
 
-
 def compare_panorama_stitcher(
     video_path: str | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Return (project panorama, cv2.Stitcher panorama) for qualitative review."""
+    """Return (project panorama, cv2.Stitcher panorama) to be able to compare qualitatively."""
     frames = _load_panorama_frames(video_path)
     project_panorama = _stitch_panorama_frames(frames)
     status, stitcher_panorama = cv2.Stitcher_create().stitch(frames)
@@ -483,9 +478,9 @@ def load_video_frames(video_path: str) -> list[np.ndarray]:
         raise ValueError(f"Video contains no readable frames: {video_path}")
     return frames
 
-def color_pyr_blend(
-    img_A: np.ndarray,
-    img_B: np.ndarray,
+def laplacian_pyr_blend(
+    img_a: np.ndarray,
+    img_b: np.ndarray,
     mask: np.ndarray,
     levels: int = 8,
 ) -> np.ndarray: # Returns a 3D color image with shape (height, width, 3)
@@ -499,22 +494,22 @@ def color_pyr_blend(
     intensity range and output is uint8.
     """
     # Modified from color_pyr_blend function in lecture 8 notes
-    img_A = np.asarray(img_A)
-    img_B = np.asarray(img_B)
-    if img_A.ndim != 3 or img_A.shape[2] != 3:
+    img_a = np.asarray(img_a)
+    img_b = np.asarray(img_b)
+    if img_a.ndim != 3 or img_a.shape[2] != 3:
         raise ValueError("img_A must have shape (H, W, 3).")
-    if img_A.shape[0] == 0 or img_A.shape[1] == 0:
+    if img_a.shape[0] == 0 or img_a.shape[1] == 0:
         raise ValueError("Images must have non-zero height and width.")
-    if img_B.shape != img_A.shape:
+    if img_b.shape != img_a.shape:
         raise ValueError("img_A and img_B must have the same shape.")
-    if not np.isfinite(img_A).all() or not np.isfinite(img_B).all():
+    if not np.isfinite(img_a).all() or not np.isfinite(img_b).all():
         raise ValueError("Image values must be finite.")
 
     M = np.asarray(mask)
     integer_mask = np.issubdtype(M.dtype, np.integer)
     if M.ndim == 3 and M.shape[2] == 1:
         M = M[..., 0]
-    if M.shape != img_A.shape[:2]:
+    if M.shape != img_a.shape[:2]:
         raise ValueError("mask must have shape (H, W) or (H, W, 1).")
     if not np.isfinite(M).all():
         raise ValueError("Mask values must be finite.")
@@ -530,48 +525,48 @@ def color_pyr_blend(
 
     if not isinstance(levels, (int, np.integer)) or levels < 0:
         raise ValueError("levels must be a non-negative integer.")
-    levels = min(int(levels), int(np.floor(np.log2(min(img_A.shape[:2])))))
+    levels = min(int(levels), int(np.floor(np.log2(min(img_a.shape[:2])))))
 
-    A = img_A.astype(np.float32)
-    B = img_B.astype(np.float32)
+    A = img_a.astype(np.float32)
+    B = img_b.astype(np.float32)
 
     # Construct Gaussian pyramids for both images and the selection mask.
-    gauss_A = [A]
-    gauss_B = [B]
-    gauss_M = [M]
+    gauss_a = [A]
+    gauss_b = [B]
+    gauss_m = [M]
 
     for _ in range(levels):
-        gauss_A.append(cv2.pyrDown(gauss_A[-1]))
-        gauss_B.append(cv2.pyrDown(gauss_B[-1]))
-        gauss_M.append(cv2.pyrDown(gauss_M[-1]))
+        gauss_a.append(cv2.pyrDown(gauss_a[-1]))
+        gauss_b.append(cv2.pyrDown(gauss_b[-1]))
+        gauss_m.append(cv2.pyrDown(gauss_m[-1]))
 
     # Construct the Laplacian pyramids.
     #
     # Each Laplacian level stores the detail lost when going from one
     # Gaussian level to the next. The final level stores the coarsest image.
-    lap_A = []
-    lap_B = []
+    lap_a = []
+    lap_b = []
 
     for level in range(levels):
-        shape_A = (gauss_A[level].shape[1], gauss_A[level].shape[0])
-        shape_B = (gauss_B[level].shape[1], gauss_B[level].shape[0])
+        shape_a = (gauss_a[level].shape[1], gauss_a[level].shape[0])
+        shape_b = (gauss_b[level].shape[1], gauss_b[level].shape[0])
 
-        expanded_A = cv2.pyrUp(gauss_A[level + 1], dstsize=shape_A)
-        expanded_B = cv2.pyrUp(gauss_B[level + 1], dstsize=shape_B)
+        expanded_a = cv2.pyrUp(gauss_a[level + 1], dstsize=shape_a)
+        expanded_b = cv2.pyrUp(gauss_b[level + 1], dstsize=shape_b)
 
-        lap_A.append(gauss_A[level] - expanded_A)
-        lap_B.append(gauss_B[level] - expanded_B)
+        lap_a.append(gauss_a[level] - expanded_a)
+        lap_b.append(gauss_b[level] - expanded_b)
 
-    lap_A.append(gauss_A[-1])
-    lap_B.append(gauss_B[-1])
+    lap_a.append(gauss_a[-1])
+    lap_b.append(gauss_b[-1])
 
     # Blend corresponding frequency bands using the mask at that scale.
     blended_lap = []
 
     # Mask is 2D (height, width, 1)
     for level in range(levels + 1):
-        level_mask = gauss_M[level][..., None]  # H x W -> H x W x 1
-        blended = level_mask*lap_A[level] + (1.0 - level_mask)*lap_B[level]
+        level_mask = gauss_m[level][..., None]  # H x W -> H x W x 1
+        blended = level_mask*lap_a[level] + (1.0 - level_mask)*lap_b[level]
         blended_lap.append(blended)
 
     # Reconstruct the final image from coarse to fine.
