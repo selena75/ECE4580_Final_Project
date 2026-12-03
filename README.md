@@ -261,31 +261,28 @@ This verifies the camera calibration and feature matching implementations using 
 
 ## Output Files
 
-All experimental results are automatically saved in `results/`.
+Stage outputs are grouped in `results/stage1/` through `results/stage5/`. The public-sequence outputs are created only when its data and calibration are configured. `run_all.py` also saves the processing-resolution camera matrices in the `results/` root.
 
-| File | Description |
+| Path | Description |
 | --- | --- |
-| `calibration.npz` | Camera calibration parameters |
-| `stage1_residuals.png` | Calibration reprojection error comparison |
-| `<dataset>_K.npy` | Intrinsic matrix at the processing resolution |
-| `<dataset>_keypoints.csv` | Keypoint counts |
-| `<dataset>_matches.csv` | Feature matching statistics |
-| `<dataset>_<method>_putative.png` | Candidate feature match visualization |
-| `<dataset>_<method>_inliers.png` | Geometric inlier visualization |
+| `results/stage1/calibration.npz` | Estimated intrinsics, distortion, calibration size, and per-view errors |
+| `results/stage1/stage1_residuals.png` | Calibration reprojection-error comparison |
+| `results/<dataset>_K.npy` | Intrinsics scaled to the processing resolution |
+| `results/stage2/<dataset>_keypoints.csv` | Keypoint counts by detector and frame |
+| `results/stage2/<dataset>_matches.csv` | Putative match counts and inlier ratios, if an inlier estimator is configured |
+| `results/stage2/<dataset>_<method>_putative.png` | Putative-match visualization for Harris, SIFT, or ORB |
+| `results/stage2/<dataset>_<method>_inliers.png` | Inlier-match visualization; written only when an inlier estimator is configured |
+| `results/stage3/<dataset>_stage3_pairs.csv` | Per-pair homography and fundamental-matrix fit results |
+| `results/stage3/<dataset>_stage3_threshold_sweep.csv` and `.png` | Threshold sweep data and plot |
+| `results/stage3/<dataset>_stage3_summary.csv` | Best fundamental-matrix fit and symmetric epipolar distance |
+| `results/stage3/rotation_stage3_panorama.png` | Project panorama built from the rotation clip |
+| `results/stage3/rotation_stage3_opencv_stitcher.png` and `_panorama_comparison.png` | OpenCV baseline and side-by-side qualitative comparison |
+| `results/stage4/<dataset>/stage4_pose_candidates.csv` | Four relative-pose candidates and cheirality counts |
+| `results/stage4/<dataset>/stage4_summary.csv` | Selected pair, inliers, and per-view mean reprojection errors |
+| `results/stage4/<dataset>/stage4_sparse_cloud.png` | Triangulated points and both camera frusta |
+| `results/stage4/<dataset>/stage4_scale_note.txt` | Scale ambiguity and suggested scale reference |
 
-Dataset names:
-
-- `translation`
-- `rotation`
-- `public`
-
-Feature detection methods:
-
-- `Harris`
-- `SIFT`
-- `ORB`
-
-Inlier visualizations and inlier ratios will be available after Stage 3 integration.
+Here, `<dataset>` is `translation`, `rotation`, or `public`; `<method>` is `Harris`, `SIFT`, or `ORB`. Stage 4 runs on the translation and public datasets, not the pure-rotation clip. Stage 5 outputs are not yet implemented.
 
 ## Stage Integration
 
