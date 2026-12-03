@@ -29,8 +29,11 @@ def main():
                 parser.error('Run Stage 1 before processing your videos.')
             with np.load(cal_path) as cal:
                 frames, ids, K = extract_keyframes(video, cal['K'], cal['dist'], cal['size'], stride=c.STRIDE)
+            stage2_pair_data = None
             if args.stage in ('2', 'all'):
-                run_stage2(frames, ids, label, c.OUTPUT, estimator, ratio=c.RATIO)
+                _, stage2_pair_data = run_stage2(
+                    frames, ids, label, c.OUTPUT, estimator, ratio=c.RATIO
+                )
             if args.stage in ('3', 'all'):
                 run_stage3(
                     frames,
@@ -40,13 +43,17 @@ def main():
                     ratio=c.RATIO,
                     rotation_video_path=c.ROTATION_VIDEO,
                     include_panorama=(label == 'rotation'),
+                    stage2_pair_data=stage2_pair_data,
                 )
             np.save(c.OUTPUT / f'{label}_K.npy', K)
         if c.PUBLIC_RGB.is_dir() and c.PUBLIC_K is not None and c.PUBLIC_DIST is not None:
             paths = sorted(p for p in c.PUBLIC_RGB.iterdir() if p.suffix.lower() in ('.png', '.jpg', '.jpeg'))
             frames, ids, K = load_public_frames(paths, np.asarray(c.PUBLIC_K, float), c.PUBLIC_DIST, stride=c.STRIDE)
+            stage2_pair_data = None
             if args.stage in ('2', 'all'):
-                run_stage2(frames, ids, 'public', c.OUTPUT, c.F_INLIERS, ratio=c.RATIO)
+                _, stage2_pair_data = run_stage2(
+                    frames, ids, 'public', c.OUTPUT, c.F_INLIERS, ratio=c.RATIO
+                )
             if args.stage in ('3', 'all'):
                 run_stage3(
                     frames,
@@ -55,6 +62,7 @@ def main():
                     c.OUTPUT,
                     ratio=c.RATIO,
                     include_panorama=False,
+                    stage2_pair_data=stage2_pair_data,
                 )
             np.save(c.OUTPUT / 'public_K.npy', K)
         else:

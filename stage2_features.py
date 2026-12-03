@@ -6,6 +6,7 @@ from pathlib import Path
 from scipy.spatial.distance import cdist
 from scipy.ndimage import gaussian_filter, maximum_filter, sobel
 from time import perf_counter
+import config as c
 
 # Stage 2
 def harris_patch(gray, max_points=1500, radius=8):
@@ -86,7 +87,7 @@ def run_stage2(
     frames,
     ids,
     label,
-    output='results/stage2',
+    output=c.OUTPUT / 'stage2',
     inlier_estimator=None,
     ratio=0.75
 ):

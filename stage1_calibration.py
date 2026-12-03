@@ -7,6 +7,7 @@ from scipy.optimize import least_squares
 from scipy.spatial.transform import Rotation
 from scipy.sparse import lil_matrix
 from time import perf_counter
+import config as c
 
 # Stage 1
 def normalize_points(p):
@@ -107,7 +108,7 @@ def run_stage1(
     folder, 
     square_mm, 
     pattern=(9,6), 
-    output='results/stage1'
+    output=c.OUTPUT / 'stage1'
 ):
     start=perf_counter(); out=Path(output); out.mkdir(parents=True,exist_ok=True)
     X,obs,size,names=collect_corners(folder,pattern,square_mm)

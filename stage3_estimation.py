@@ -7,6 +7,7 @@ from pathlib import Path
 from time import perf_counter
 import matplotlib
 import matplotlib.pyplot as plt
+import config as c
 from stage2_features import features, match_descriptors
 
 # Stage 3
@@ -454,7 +455,159 @@ def _load_panorama_frames(video_path):
         video_path = ROTATION_VIDEO
     return _prepare_panorama_frames(load_video_frames(str(video_path)))
 
+
+# TODO: note that these can also be used instead of cv2.warpPerspective
+def bilinear_sample(img, x, y):
+    """Sample a grayscale or color image at floating-point pixel coordinates."""
+    img = np.asarray(img, dtype=float)
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    if img.ndim not in (2, 3) or img.shape[0] == 0 or img.shape[1] == 0:
+        raise ValueError("img must be a non-empty 2D or 3D image.")
+    if x.shape != y.shape:
+        raise ValueError("x and y must have the same shape.")
+
+    height, width = img.shape[:2]
+    valid = (
+        np.isfinite(x) & np.isfinite(y)
+        & (x >= 0) & (x <= width - 1)
+        & (y >= 0) & (y <= height - 1)
+    )
+    safe_x = np.where(valid, x, 0)
+    safe_y = np.where(valid, y, 0)
+    x0 = np.floor(safe_x).astype(int)
+    y0 = np.floor(safe_y).astype(int)
+    x1 = np.minimum(x0 + 1, width - 1)
+    y1 = np.minimum(y0 + 1, height - 1)
+    dx = safe_x - x0
+    dy = safe_y - y0
+    if img.ndim == 3:
+        dx = dx[..., None]
+        dy = dy[..., None]
+
+    values = (
+        (1 - dx) * (1 - dy) * img[y0, x0]
+        + dx * (1 - dy) * img[y0, x1]
+        + (1 - dx) * dy * img[y1, x0]
+        + dx * dy * img[y1, x1]
+    )
+    values = np.where(valid[..., None] if img.ndim == 3 else valid, values, 0.0)
+    return values, valid
+
+
+# TODO: note that these can also be used instead of cv2.warpPerspective
+def warp_homography(img, H, out_shape):
+    """Inverse-warp img by H onto an output of shape (height, width)."""
+    img = np.asarray(img, dtype=float)
+    H = np.asarray(H, dtype=float)
+    if H.shape != (3, 3) or not np.isfinite(H).all():
+        raise ValueError("H must be a finite 3-by-3 matrix.")
+    if len(out_shape) != 2:
+        raise ValueError("out_shape must be (height, width).")
+    out_height, out_width = out_shape
+    if out_height <= 0 or out_width <= 0:
+        raise ValueError("Output dimensions must be positive.")
+    if img.ndim not in (2, 3) or img.shape[0] == 0 or img.shape[1] == 0:
+        raise ValueError("img must be a non-empty 2D or 3D image.")
+
+    yy, xx = np.indices((out_height, out_width), dtype=float)
+    output_points = np.stack(
+        (xx.ravel(), yy.ravel(), np.ones(out_height * out_width))
+    )
+    source_points = np.linalg.inv(H) @ output_points
+    denominator = source_points[2]
+    finite = np.isfinite(source_points).all(axis=0) & (
+        np.abs(denominator) > np.finfo(float).eps
+    )
+    source_x = np.full(denominator.shape, np.nan)
+    source_y = np.full(denominator.shape, np.nan)
+    source_x[finite] = source_points[0, finite] / denominator[finite]
+    source_y[finite] = source_points[1, finite] / denominator[finite]
+    sampled, valid = bilinear_sample(
+        img, source_x.reshape(out_height, out_width),
+        source_y.reshape(out_height, out_width),
+    )
+    valid &= finite.reshape(out_height, out_width)
+    return sampled, valid
+
+
+# TODO: note that these can also be used instead of cv2.warpPerspective
+def canvas_for(items):
+    """Return canvas shape and translation for (image_shape, homography) items."""
+    if not items:
+        raise ValueError("items must contain at least one image.")
+    corners_all = []
+    for (height, width), H in items:
+        H = np.asarray(H, dtype=float)
+        if H.shape != (3, 3) or not np.isfinite(H).all():
+            raise ValueError("Each homography must be a finite 3-by-3 matrix.")
+        corners = np.array([
+            [0, 0, 1],
+            [width - 1, 0, 1],
+            [0, height - 1, 1],
+            [width - 1, height - 1, 1],
+        ], dtype=float).T
+        warped = H @ corners
+        denominator = warped[2]
+        if np.any(np.abs(denominator) <= np.finfo(float).eps):
+            raise ValueError("A transformed image corner lies at infinity.")
+        projected = (warped[:2] / denominator).T
+        if not np.isfinite(projected).all():
+            raise ValueError("Transformed image corners must be finite.")
+        corners_all.append(projected)
+
+    corners_all = np.vstack(corners_all)
+    min_xy = np.floor(corners_all.min(axis=0)).astype(int)
+    max_xy = np.ceil(corners_all.max(axis=0)).astype(int)
+    canvas_width, canvas_height = max_xy - min_xy + 1
+    if canvas_width <= 0 or canvas_height <= 0:
+        raise ValueError("Estimated panorama canvas is empty.")
+    translation = np.array([
+        [1.0, 0.0, -min_xy[0]],
+        [0.0, 1.0, -min_xy[1]],
+        [0.0, 0.0, 1.0],
+    ])
+    return (int(canvas_height), int(canvas_width)), translation
+
+
+# TODO: note that these can also be used instead of cv2.warpPerspective
+def feather_blend(imgs, masks):
+    """Composite warped images using distance-to-boundary feather weights."""
+    if not imgs or len(imgs) != len(masks):
+        raise ValueError("imgs and masks must have the same nonzero length.")
+    images = [np.asarray(img, dtype=float) for img in imgs]
+    valid_masks = [np.asarray(mask, dtype=bool) for mask in masks]
+    shape = images[0].shape
+    if any(img.shape != shape for img in images):
+        raise ValueError("All images must have the same shape.")
+    if any(mask.shape != shape[:2] for mask in valid_masks):
+        raise ValueError("Each mask must match the image height and width.")
+
+    weights = []
+    for mask in valid_masks:
+        if mask.all():
+            weight = np.ones(mask.shape, dtype=float)
+        else:
+            weight = cv2.distanceTransform(
+                mask.astype(np.uint8), cv2.DIST_L2, 3
+            )
+        weights.append(weight * mask)
+    weights = np.stack(weights)
+    expanded_weights = weights[..., None] if len(shape) == 3 else weights
+    numerator = np.sum(expanded_weights * np.stack(images), axis=0)
+    denominator = weights.sum(axis=0)
+    denominator_safe = np.where(denominator > 0, denominator, 1)
+    if len(shape) == 3:
+        denominator_safe = denominator_safe[..., None]
+    blended = numerator / denominator_safe
+    blended[denominator == 0] = 0
+    return blended
+
+
 def _stitch_panorama_frames(frames):
+    from scipy.optimize import least_squares
+    from scipy.sparse import lil_matrix
+
     gray_frames = [
         cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in frames
     ]
@@ -463,6 +616,8 @@ def _stitch_panorama_frames(frames):
     ]
 
     adjacent_homographies = []
+    match_edges = []
+    match_window = 3
     for index in range(len(frames) - 1):
         points_prev, desc_prev = feature_data[index]
         points_curr, desc_curr = feature_data[index + 1]
@@ -482,16 +637,109 @@ def _stitch_panorama_frames(frames):
                 f"frames {index} and {index + 1}."
             )
         adjacent_homographies.append(H)
+        match_edges.append((index, index + 1, dst[inliers], src[inliers]))
 
     anchor = len(frames) // 2
     transforms = [None] * len(frames)
     transforms[anchor] = np.eye(3)
     for index in range(anchor + 1, len(frames)):
         transforms[index] = transforms[index - 1] @ adjacent_homographies[index - 1]
+        transforms[index] /= transforms[index][2, 2]
     for index in range(anchor - 1, -1, -1):
         transforms[index] = (
             transforms[index + 1] @ np.linalg.inv(adjacent_homographies[index])
         )
+        transforms[index] /= transforms[index][2, 2]
+
+    # Add longer-baseline constraints to reduce drift from chaining adjacent
+    # homographies alone.
+    for first in range(len(frames)):
+        for second in range(first + 2, min(len(frames), first + match_window + 1)):
+            points_first, desc_first = feature_data[first]
+            points_second, desc_second = feature_data[second]
+            matches = match_descriptors(
+                desc_first, desc_second, "Harris", ratio=0.75
+            )
+            if len(matches) < 8:
+                continue
+            pts_first = points_first[matches[:, 0]]
+            pts_second = points_second[matches[:, 1]]
+            try:
+                _, inliers = ransac_homography(
+                    pts_second, pts_first, thresh=3.0, iters=1000
+                )
+            except ValueError:
+                continue
+            if inliers.sum() >= 8:
+                match_edges.append((
+                    first,
+                    second,
+                    pts_first[inliers],
+                    pts_second[inliers],
+                ))
+
+    def pack_homography(H):
+        H = np.asarray(H, dtype=float)
+        if abs(H[2, 2]) <= np.finfo(float).eps:
+            raise ValueError("Cannot parameterize panorama homography.")
+        return (H / H[2, 2]).ravel()[:8]
+
+    variable_frames = [i for i in range(len(frames)) if i != anchor]
+    frame_to_variable = {frame: i for i, frame in enumerate(variable_frames)}
+    initial = np.concatenate([pack_homography(transforms[i]) for i in variable_frames])
+    residual_count = sum(
+        2 * len(points_first)
+        for _, _, points_first, _ in match_edges
+    )
+    sparsity = lil_matrix((residual_count, len(initial)), dtype=np.int8)
+    row = 0
+    for first, second, points_first, _ in match_edges:
+        rows = slice(row, row + 2 * len(points_first))
+        for frame in (first, second):
+            if frame != anchor:
+                variable = frame_to_variable[frame]
+                sparsity[rows, 8 * variable:8 * (variable + 1)] = 1
+        row += 2 * len(points_first)
+    sparsity = sparsity.tocsr()
+
+    def unpack_homographies(parameters):
+        result = [None] * len(frames)
+        result[anchor] = np.eye(3)
+        for frame, variable in frame_to_variable.items():
+            result[frame] = np.append(
+                parameters[8 * variable:8 * (variable + 1)], 1.0
+            ).reshape(3, 3)
+        return result
+
+    def project(points, H):
+        homogeneous = np.column_stack((points, np.ones(len(points))))
+        projected = homogeneous @ H.T
+        denominator = projected[:, 2]
+        invalid = np.abs(denominator) < 1e-8
+        denominator[invalid] = np.where(
+            denominator[invalid] < 0, -1e-8, 1e-8
+        )
+        return projected[:, :2] / denominator[:, None]
+
+    def alignment_residuals(parameters):
+        current = unpack_homographies(parameters)
+        residuals = []
+        for first, second, points_first, points_second in match_edges:
+            aligned_first = project(points_first, current[first])
+            aligned_second = project(points_second, current[second])
+            residuals.append((aligned_first - aligned_second).ravel())
+        return np.concatenate(residuals)
+
+    refined = least_squares(
+        alignment_residuals,
+        initial,
+        jac_sparsity=sparsity,
+        loss="soft_l1",
+        f_scale=2.0,
+        x_scale="jac",
+        max_nfev=30,
+    )
+    transforms = unpack_homographies(refined.x)
 
     height, width = frames[0].shape[:2]
     corners = np.array([
@@ -707,10 +955,11 @@ def run_stage3(
     frames,
     ids,
     label,
-    output="results/stage3",
+    output=c.OUTPUT / 'stage3',
     ratio=0.75,
     rotation_video_path=None,
     include_panorama=True,
+    stage2_pair_data=None, # If stage 2 has already done feature extraction + adjacent frame matching
 ):
     """Run Stage 3 estimators and save threshold-sensitivity and panorama reports."""
 
@@ -730,27 +979,48 @@ def run_stage3(
     thresholds = (1.0, 2.0, 3.0, 4.0, 5.0, 8.0)
     max_iterations = 2000
     confidence = 0.99
-    feature_cache = {
-        method: [features(frame, method) for frame in frames]
-        for method in methods
-    }
-
     matched_pairs = []
-    for method in methods:
-        data = feature_cache[method]
-        for index in range(len(frames) - 1):
-            points1, descriptors1 = data[index]
-            points2, descriptors2 = data[index + 1]
-            matches = match_descriptors(
-                descriptors1, descriptors2, method, ratio=ratio
-            )
-            matched_pairs.append({
-                "method": method,
-                "index": index,
-                "points1": points1,
-                "points2": points2,
-                "matches": matches,
-            })
+    if stage2_pair_data is None:
+        feature_cache = {
+            method: [features(frame, method) for frame in frames]
+            for method in methods
+        }
+        for method in methods:
+            data = feature_cache[method]
+            for index in range(len(frames) - 1):
+                points1, descriptors1 = data[index]
+                points2, descriptors2 = data[index + 1]
+                matches = match_descriptors(
+                    descriptors1, descriptors2, method, ratio=ratio
+                )
+                matched_pairs.append({
+                    "method": method,
+                    "index": index,
+                    "points1": points1,
+                    "points2": points2,
+                    "matches": matches,
+                })
+    else:
+        for method in methods:
+            if method not in stage2_pair_data:
+                raise ValueError(f"Stage 2 pair data is missing {method} matches.")
+            pairs = stage2_pair_data[method]
+            if len(pairs) != len(frames) - 1:
+                raise ValueError(
+                    f"Stage 2 {method} pair data does not match the frame count."
+                )
+            for index, pair in enumerate(pairs):
+                if pair["i"] != index or pair["j"] != index + 1:
+                    raise ValueError(
+                        f"Stage 2 {method} pairs must be adjacent and ordered."
+                    )
+                matched_pairs.append({
+                    "method": method,
+                    "index": index,
+                    "points1": pair["points1"],
+                    "points2": pair["points2"],
+                    "matches": pair["matches"],
+                })
 
     pair_rows = []
     fundamental_fits = []
