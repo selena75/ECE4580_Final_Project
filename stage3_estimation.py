@@ -100,10 +100,20 @@ def fit_line_ls(pts):
 
 def compute_iter_count(w, n, p=0.99):
     """Smallest integer N such that (1 - w**n)**N <= 1 - p."""
-    # Copied and modified from lecture 13 notebook AKA ransac_iters in HW4
-    w = np.clip(w, 1e-3, 0.999)
-    return int(np.ceil(np.log(1 - p) / np.log(1 - w**n))) # Make sure we return the smallest integer 
-                                                        # instead of a floating point number
+    if not np.isfinite(w) or not 0 < w <= 1:
+        raise ValueError("w must be a finite inlier ratio in (0, 1].")
+    if not isinstance(n, (int, np.integer)) or n < 1:
+        raise ValueError("n must be a positive integer.")
+    if not np.isfinite(p) or not 0 < p < 1:
+        raise ValueError("p must be a finite confidence in (0, 1).")
+
+    success_probability = w**n
+    if success_probability == 1:
+        return 1
+    return max(
+        1,
+        int(np.ceil(np.log1p(-p) / np.log1p(-success_probability))),
+    )
 
 
 def msac_line(pts, thresh, iters, seed=0):
@@ -302,6 +312,8 @@ def ransac_homography(src, dst, thresh=3.0, iters=2000, seed=0):
         errors = np.full(len(src), np.inf)
         errors[valid] = np.linalg.norm(projected[valid] - dst[valid], axis=1)
         inliers = errors <= thresh
+        if not inliers.any():
+            continue
         error = errors[inliers].sum()
         if inliers.sum() > best_mask.sum() or (
             inliers.sum() == best_mask.sum() and error < best_error
@@ -389,6 +401,8 @@ def ransac_fundamental(
 
         errors = symmetric_epipolar_distance(candidate, pts1, pts2)
         inliers = errors <= thresh
+        if not inliers.any():
+            continue
         error = errors[inliers].sum()
         if inliers.sum() > best_mask.sum() or (
             inliers.sum() == best_mask.sum() and error < best_error
