@@ -1,0 +1,2 @@
+method,frame1,frame2,putative_matches,inliers,inlier_ratio,mean_error
+SIFT,50,60,958,930,0.9707724425887265,0.48008491835580386

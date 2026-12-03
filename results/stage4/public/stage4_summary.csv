@@ -1,0 +1,2 @@
+label,selected_method,frame1,frame2,putative_matches,fundamental_inliers,fundamental_inlier_ratio,mean_symmetric_epipolar_distance_px,points_in_front_of_both_cameras,mean_reprojection_error_view1_px,mean_reprojection_error_view2_px,scale_status,scale_reference
+public,ORB,740,750,1042,1001,0.9606525911708254,0.7658899640695608,931,0.6314798150675286,0.6366319501172542,up to unknown scale; unit translation used,Monocular reconstruction has unknown scale; use ground-truth Sim(3) alignment.
