@@ -64,6 +64,8 @@ ECE4580_Final_Project/
 ├── run_all.py
 ├── stage1_calibration.py
 ├── stage2_features.py
+├── stage3_estimation.py
+├── stage4_geometry.py
 ├── test_stages.py
 ├── data/
 │   ├── calibration/
@@ -78,6 +80,10 @@ ECE4580_Final_Project/
 │       ├── rgb.txt
 │       └── groundtruth.txt
 └── results/
+│   ├── stage1/
+│   ├── stage2/
+│   ├── stage3/
+│   ├── stage4/
 ```
 
 ### Python Files
@@ -211,15 +217,21 @@ There is no need to manually transfer calibration parameters between stages.
 
 Rerun Stage 1 if the calibration images or camera settings change.
 
+### Run Stage 4
+
+```bash
+python run_all.py --stage 4
+```
+
+Stage 4 uses the translation clip and public sequence, reusing Stage 2 feature matches. Reports are saved under `results/stage4/translation/` and `results/stage4/public/`, including the four pose candidates and cheirality counts, reprojection errors, a sparse-cloud plot, and a scale note.
+
 ### Run All Implemented Stages
 
 ```bash
 python run_all.py
 ```
 
-Currently, this command executes Stage 1 followed by Stage 2.
-
-Stages 3–5 will be included after integration.
+This command runs Stages 1–4. Stage 5 has not yet been integrated.
 
 ### Run Synthetic Tests
 
