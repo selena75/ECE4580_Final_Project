@@ -4,6 +4,10 @@ import json
 import numpy as np
 from pathlib import Path
 from time import perf_counter
+import matplotlib
+import matplotlib.pyplot as plt
+from stage2_features import features, match_descriptors
+from stage3_estimation import ransac_fundamental, symmetric_epipolar_distance
 
 import config as c
 
@@ -139,11 +143,7 @@ def run_stage4(
     threshold=3.0,
 ):
     """Run two-view reconstruction and save the required Stage 4 reports."""
-    import matplotlib
     matplotlib.use("Agg", force=True)
-    import matplotlib.pyplot as plt
-    from stage2_features import features, match_descriptors
-    from stage3_estimation import ransac_fundamental, symmetric_epipolar_distance
 
     start = perf_counter()
     K = np.asarray(K, dtype=float)
