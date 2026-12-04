@@ -604,10 +604,87 @@ def feather_blend(imgs, masks):
     return blended
 
 
-def _stitch_panorama_frames(frames):
-    from scipy.optimize import least_squares
-    from scipy.sparse import lil_matrix
+def _cylindrical_warp_frames(frames):
+    """Undistort and cylindrical-project frames using the calibrated intrinsics."""
+    import config as c
 
+    calibration_path = c.OUTPUT / "stage1" / "calibration.npz"
+    if not calibration_path.is_file():
+        calibration_path = c.OUTPUT / "calibration.npz"
+    if not calibration_path.is_file():
+        raise FileNotFoundError(
+            "Stage 1 calibration is required for cylindrical panorama projection."
+        )
+
+    with np.load(calibration_path) as calibration:
+        K = np.asarray(calibration["K"], dtype=float)
+        distortion = np.asarray(calibration["dist"], dtype=float).ravel()
+        calibration_width, calibration_height = calibration["size"]
+
+    height, width = frames[0].shape[:2]
+    scale = np.diag([
+        width / calibration_width,
+        height / calibration_height,
+        1.0,
+    ])
+    K = scale @ K
+    distortion = np.pad(distortion[:2], (0, 3))
+    frames = [cv2.undistort(frame, K, distortion) for frame in frames]
+
+    focal = float(K[0, 0])
+    center_x = float(K[0, 2])
+    center_y = float(K[1, 2])
+    edge_x = np.arange(width, dtype=float)
+    edge_y = np.arange(height, dtype=float)
+    boundary = np.concatenate((
+        np.column_stack((edge_x, np.zeros(width))),
+        np.column_stack((edge_x, np.full(width, height - 1.0))),
+        np.column_stack((np.zeros(height), edge_y)),
+        np.column_stack((np.full(height, width - 1.0), edge_y)),
+    ))
+    normalized_x = (boundary[:, 0] - center_x) / focal
+    cylindrical_x = focal * np.arctan(normalized_x) + center_x
+    cylindrical_y = (
+        (boundary[:, 1] - center_y) / np.sqrt(1.0 + normalized_x**2)
+        + center_y
+    )
+    min_x = int(np.floor(cylindrical_x.min()))
+    max_x = int(np.ceil(cylindrical_x.max()))
+    min_y = int(np.floor(cylindrical_y.min()))
+    max_y = int(np.ceil(cylindrical_y.max()))
+
+    output_width = max_x - min_x + 1
+    output_height = max_y - min_y + 1
+    output_x, output_y = np.meshgrid(
+        np.arange(output_width, dtype=np.float32) + min_x,
+        np.arange(output_height, dtype=np.float32) + min_y,
+    )
+    theta = (output_x - center_x) / focal
+    tangent = np.tan(theta)
+    map_x = (focal * tangent + center_x).astype(np.float32)
+    map_y = (
+        (output_y - center_y) * np.sqrt(1.0 + tangent**2) + center_y
+    ).astype(np.float32)
+    source_mask = np.full((height, width), 255, dtype=np.uint8)
+
+    warped_frames = []
+    valid_masks = []
+    for frame in frames:
+        warped_frames.append(cv2.remap(
+            frame, map_x, map_y, cv2.INTER_LINEAR,
+            borderMode=cv2.BORDER_CONSTANT,
+        ))
+        warped_mask = cv2.remap(
+            source_mask, map_x, map_y, cv2.INTER_NEAREST,
+            borderMode=cv2.BORDER_CONSTANT,
+        )
+        valid_masks.append(warped_mask > 0)
+    return warped_frames, valid_masks
+
+
+def _stitch_panorama_frames(frames):
+    frames = _prepare_panorama_frames(frames)
+    frames, frame_masks = _cylindrical_warp_frames(frames)
     gray_frames = [
         cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY) for frame in frames
     ]
@@ -615,145 +692,74 @@ def _stitch_panorama_frames(frames):
         features(frame, "Harris", max_points=800) for frame in gray_frames
     ]
 
-    adjacent_homographies = []
     match_edges = []
     match_window = 3
-    for index in range(len(frames) - 1):
-        points_prev, desc_prev = feature_data[index]
-        points_curr, desc_curr = feature_data[index + 1]
-        matches = match_descriptors(desc_prev, desc_curr, "Harris", ratio=0.75)
-        if len(matches) < 8:
-            raise ValueError(
-                f"Only {len(matches)} matches between panorama frames "
-                f"{index} and {index + 1}; need at least 8."
-            )
-
-        src = points_curr[matches[:, 1]]
-        dst = points_prev[matches[:, 0]]
-        H, inliers = ransac_homography(src, dst, thresh=3.0)
-        if inliers.sum() < 8:
-            raise ValueError(
-                f"Only {inliers.sum()} homography inliers between panorama "
-                f"frames {index} and {index + 1}."
-            )
-        adjacent_homographies.append(H)
-        match_edges.append((index, index + 1, dst[inliers], src[inliers]))
-
-    anchor = len(frames) // 2
-    transforms = [None] * len(frames)
-    transforms[anchor] = np.eye(3)
-    for index in range(anchor + 1, len(frames)):
-        transforms[index] = transforms[index - 1] @ adjacent_homographies[index - 1]
-        transforms[index] /= transforms[index][2, 2]
-    for index in range(anchor - 1, -1, -1):
-        transforms[index] = (
-            transforms[index + 1] @ np.linalg.inv(adjacent_homographies[index])
-        )
-        transforms[index] /= transforms[index][2, 2]
-
-    # Add longer-baseline constraints to reduce drift from chaining adjacent
-    # homographies alone.
     for first in range(len(frames)):
-        for second in range(first + 2, min(len(frames), first + match_window + 1)):
+        for second in range(first + 1, min(len(frames), first + match_window + 1)):
             points_first, desc_first = feature_data[first]
             points_second, desc_second = feature_data[second]
             matches = match_descriptors(
                 desc_first, desc_second, "Harris", ratio=0.75
             )
             if len(matches) < 8:
+                if second == first + 1:
+                    raise ValueError(
+                        f"Only {len(matches)} matches between panorama frames "
+                        f"{first} and {second}; need at least 8."
+                    )
                 continue
-            pts_first = points_first[matches[:, 0]]
-            pts_second = points_second[matches[:, 1]]
-            try:
-                _, inliers = ransac_homography(
-                    pts_second, pts_first, thresh=3.0, iters=1000
-                )
-            except ValueError:
+
+            offsets = points_first[matches[:, 0]] - points_second[matches[:, 1]]
+            shift = np.median(offsets, axis=0)
+            inliers = np.linalg.norm(offsets - shift, axis=1) <= 3.0
+            if inliers.sum() < 8:
+                shift = np.median(offsets[inliers], axis=0) if inliers.any() else shift
+                inliers = np.linalg.norm(offsets - shift, axis=1) <= 3.0
+            if inliers.sum() < 8:
+                if second == first + 1:
+                    raise ValueError(
+                        f"Only {int(inliers.sum())} translation inliers between "
+                        f"panorama frames {first} and {second}."
+                    )
                 continue
-            if inliers.sum() >= 8:
-                match_edges.append((
-                    first,
-                    second,
-                    pts_first[inliers],
-                    pts_second[inliers],
-                ))
+            match_edges.append((first, second, shift, int(inliers.sum())))
 
-    def pack_homography(H):
-        H = np.asarray(H, dtype=float)
-        if abs(H[2, 2]) <= np.finfo(float).eps:
-            raise ValueError("Cannot parameterize panorama homography.")
-        return (H / H[2, 2]).ravel()[:8]
+    if not match_edges:
+        raise ValueError("No reliable feature matches found for panorama alignment.")
 
+    anchor = len(frames) // 2
     variable_frames = [i for i in range(len(frames)) if i != anchor]
     frame_to_variable = {frame: i for i, frame in enumerate(variable_frames)}
-    initial = np.concatenate([pack_homography(transforms[i]) for i in variable_frames])
-    residual_count = sum(
-        2 * len(points_first)
-        for _, _, points_first, _ in match_edges
+    A = np.zeros((len(match_edges), len(variable_frames)), dtype=float)
+    shifts = np.zeros((len(match_edges), 2), dtype=float)
+    weights = np.zeros(len(match_edges), dtype=float)
+    for edge_index, (first, second, shift, inlier_count) in enumerate(match_edges):
+        if first != anchor:
+            A[edge_index, frame_to_variable[first]] -= 1.0
+        if second != anchor:
+            A[edge_index, frame_to_variable[second]] += 1.0
+        shifts[edge_index] = shift
+        weights[edge_index] = np.sqrt(inlier_count)
+
+    weighted_A = A * weights[:, None]
+    weighted_shifts = shifts * weights[:, None]
+    positions, _, rank, _ = np.linalg.lstsq(
+        weighted_A, weighted_shifts, rcond=None
     )
-    sparsity = lil_matrix((residual_count, len(initial)), dtype=np.int8)
-    row = 0
-    for first, second, points_first, _ in match_edges:
-        rows = slice(row, row + 2 * len(points_first))
-        for frame in (first, second):
-            if frame != anchor:
-                variable = frame_to_variable[frame]
-                sparsity[rows, 8 * variable:8 * (variable + 1)] = 1
-        row += 2 * len(points_first)
-    sparsity = sparsity.tocsr()
+    if rank < len(variable_frames):
+        raise ValueError("Panorama frame-alignment graph is disconnected.")
 
-    def unpack_homographies(parameters):
-        result = [None] * len(frames)
-        result[anchor] = np.eye(3)
-        for frame, variable in frame_to_variable.items():
-            result[frame] = np.append(
-                parameters[8 * variable:8 * (variable + 1)], 1.0
-            ).reshape(3, 3)
-        return result
-
-    def project(points, H):
-        homogeneous = np.column_stack((points, np.ones(len(points))))
-        projected = homogeneous @ H.T
-        denominator = projected[:, 2]
-        invalid = np.abs(denominator) < 1e-8
-        denominator[invalid] = np.where(
-            denominator[invalid] < 0, -1e-8, 1e-8
-        )
-        return projected[:, :2] / denominator[:, None]
-
-    def alignment_residuals(parameters):
-        current = unpack_homographies(parameters)
-        residuals = []
-        for first, second, points_first, points_second in match_edges:
-            aligned_first = project(points_first, current[first])
-            aligned_second = project(points_second, current[second])
-            residuals.append((aligned_first - aligned_second).ravel())
-        return np.concatenate(residuals)
-
-    refined = least_squares(
-        alignment_residuals,
-        initial,
-        jac_sparsity=sparsity,
-        loss="soft_l1",
-        f_scale=2.0,
-        x_scale="jac",
-        max_nfev=30,
-    )
-    transforms = unpack_homographies(refined.x)
-
-    height, width = frames[0].shape[:2]
+    frame_positions = np.zeros((len(frames), 2), dtype=float)
+    frame_positions[variable_frames] = positions
     corners = np.array([
-        [0, 0], [width - 1, 0],
-        [width - 1, height - 1], [0, height - 1],
-    ], dtype=float)
-    all_corners = []
-    for H in transforms:
-        warped_corners, valid = _project_homography(corners, H)
-        if not valid.all():
-            raise ValueError("A frame projects to infinity; cannot form panorama.")
-        all_corners.append(warped_corners)
-
-    all_corners = np.concatenate(all_corners)
+        [0.0, 0.0],
+        [frames[0].shape[1] - 1.0, 0.0],
+        [frames[0].shape[1] - 1.0, frames[0].shape[0] - 1.0],
+        [0.0, frames[0].shape[0] - 1.0],
+    ])
+    all_corners = np.concatenate([
+        corners + position for position in frame_positions
+    ])
     min_xy = np.floor(all_corners.min(axis=0)).astype(int)
     max_xy = np.ceil(all_corners.max(axis=0)).astype(int)
     canvas_width, canvas_height = max_xy - min_xy + 1
@@ -761,21 +767,21 @@ def _stitch_panorama_frames(frames):
             or canvas_width * canvas_height > 20_000_000):
         raise ValueError("Estimated panorama canvas is empty or too large.")
 
-    translation = np.array([
-        [1.0, 0.0, -min_xy[0]],
-        [0.0, 1.0, -min_xy[1]],
-        [0.0, 0.0, 1.0],
-    ])
     canvas_size = (int(canvas_width), int(canvas_height))
     panorama = None
     valid_canvas = np.zeros((canvas_height, canvas_width), dtype=bool)
-
-    for frame, H in zip(frames, transforms):
-        canvas_H = translation @ H
-        warped = cv2.warpPerspective(frame, canvas_H, canvas_size)
-        source_mask = np.full(frame.shape[:2], 255, dtype=np.uint8)
+    for frame, frame_mask, position in zip(frames, frame_masks, frame_positions):
+        transform = np.array([
+            [1.0, 0.0, position[0] - min_xy[0]],
+            [0.0, 1.0, position[1] - min_xy[1]],
+            [0.0, 0.0, 1.0],
+        ])
+        warped = cv2.warpPerspective(frame, transform, canvas_size)
         warped_mask = cv2.warpPerspective(
-            source_mask, canvas_H, canvas_size, flags=cv2.INTER_NEAREST
+            frame_mask.astype(np.uint8) * 255,
+            transform,
+            canvas_size,
+            flags=cv2.INTER_NEAREST,
         )
         new_valid = warped_mask > 0
         if panorama is None:
@@ -789,7 +795,6 @@ def _stitch_panorama_frames(frames):
             existing_mask, cv2.DIST_L2, 3
         )
         distance_new = cv2.distanceTransform(new_mask, cv2.DIST_L2, 3)
-
         overlap = valid_canvas & new_valid
         alpha_existing = np.zeros((canvas_height, canvas_width), dtype=np.float32)
         alpha_existing[valid_canvas & ~new_valid] = 1.0
@@ -801,7 +806,6 @@ def _stitch_panorama_frames(frames):
             panorama, warped, alpha_existing, levels=5
         )
         valid_canvas |= new_valid
-
     return panorama
 
 
