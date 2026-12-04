@@ -66,7 +66,7 @@ ECE4580_Final_Project/
 ├── stage2_features.py
 ├── stage3_estimation.py
 ├── stage4_geometry.py
-├── test_stages.py
+├── test_env.py
 ├── data/
 │   ├── calibration/
 │   ├── clips_processed/
@@ -95,7 +95,9 @@ ECE4580_Final_Project/
 | `config.py` | Dataset paths and processing parameters |
 | `stage1_calibration.py` | Camera calibration functions |
 | `stage2_features.py` | Feature detection, description, and matching functions |
-| `test_stages.py` | Synthetic tests for Stages 1 and 2 |
+| `stage3_estimation.py` | Robust two-view estimation, panorama stitching, and Stage 3 reports |
+| `stage4_geometry.py` | Essential-matrix pose recovery, cheirality selection, triangulation, and Stage 4 reports |
+| `test_env.py` | Synthetic tests for testing if the environment is ready to run stages |
 | `requirements.txt` | Required Python packages |
 
 ### Required libraries:
@@ -187,6 +189,16 @@ The public dataset uses the provided Freiburg 1 RGB camera calibration parameter
 
 Run all commands from the directory containing `run_all.py`.
 
+### Run All Implemented Stages
+
+```bash
+python run_all.py
+```
+
+This command runs Stages 1–5. TODO: verify after stage 5 is implemented that it actually does this
+
+Using the argument `--stage` and an integer from 1 to 5 runs only that stage. When run on its own, a stage recomputes any inputs it needs from earlier stages instead of loading their saved outputs. The argument `--all` may also be used to run all stages, and is considered the default when no argument is provided.
+
 ### Run Stage 1
 
 ```bash
@@ -201,6 +213,14 @@ The calibration results are automatically saved to:
 results/calibration.npz
 results/stage1_residuals.png
 ```
+
+#### Run Synthetic Tests
+
+```bash
+python test_env.py
+```
+
+The test for stage 1. This verifies the camera calibration and feature matching implementations using synthetic data.
 
 ### Run Stage 2
 
@@ -241,23 +261,15 @@ Here, `<label>` is `translation`, `rotation`, or `public`. Stage 3 can run witho
 python run_all.py --stage 4
 ```
 
-Stage 4 uses the translation clip and public sequence, reusing Stage 2 feature matches. Reports are saved under `results/stage4/translation/` and `results/stage4/public/`, including the four pose candidates and cheirality counts, reprojection errors, a sparse-cloud plot, and a scale note.
+Stage 4 uses the translation clip and public sequence, reusing Stage 2 feature matches similarly to Stage 3. Reports are saved under `results/stage4/translation/` (uses the translation clip from `data/clips_processed`) and `results/stage4/public/` (uses the public TUM RGB sequence). These include the four pose candidates and cheirality counts, reprojection errors, a sparse-cloud plot, and a scale note for each.
 
-### Run All Implemented Stages
-
-```bash
-python run_all.py
-```
-
-This command runs Stages 1–4. Stage 5 has not yet been integrated.
-
-### Run Synthetic Tests
+### Run Stage 5
 
 ```bash
-python test_stages.py
+python run_all.py --stage 5
 ```
 
-This verifies the camera calibration and feature matching implementations using synthetic data.
+TODO: write description for running stage 5 here
 
 ## Output Files
 
@@ -286,24 +298,15 @@ Here, `<dataset>` is `translation`, `rotation`, or `public`; `<method>` is `Harr
 
 ## Stage Integration
 
-Stage 1 provides the camera intrinsic matrix and distortion coefficients required by the subsequent stages.
+Stage 1 provides the camera intrinsic matrix and distortion coefficients used to prepare the video frames. 
 
-Stage 2 provides keypoints, descriptors, and corresponding image points for geometric estimation in Stage 3.
+Stage 2 detects features and matches adjacent frames. When running `python run_all.py` or `python run_all.py --stage all`, the Stage 2 keypoints and matches are passed in memory to Stages 3 and 4, avoiding duplicate feature extraction.
 
-The following parameters in `config.py` are reserved for Stage 3 integration:
+Stage 3 uses those matches to estimate homographies and fundamental matrices, evaluate threshold sensitivity, and build the rotation-clip panorama. Stage 4 uses the Stage 2 correspondences and calibrated intrinsics to estimate its own fundamental matrix, recover the relative pose, and triangulate points. It does not load Stage 3's saved summary as input.
 
-```python
-F_INLIERS = None
-H_INLIERS = None
-```
+When running Stage 3 or Stage 4 on its own, the selected stage computes any needed features and matches itself. Stage 4 runs on the translation video and public sequence; it skips the rotation clip because pure rotation does not provide a reliable translation for two-view reconstruction.
 
-These callbacks should accept two arrays of corresponding 2D image points and return a Boolean inlier mask.
-
-Until Stage 3 is integrated, the following terminal message is expected:
-
-```text
-Inlier ratios and figures pending Stage 3 estimator.
-```
+TODO: include stage 5 integration description
 
 ## Dataset Reference
 
