@@ -123,7 +123,7 @@ The self-captured dataset, stored in the `data` folder, consists of:
   
     <ul>
       <li>
-        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4188.jpg?raw=true" target="_blank">
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4188.jpg" target="_blank">
           IMG_4188.jpg <br>
           <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4188.jpg" height="250">
         </a>
