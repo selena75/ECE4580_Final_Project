@@ -128,7 +128,126 @@ The self-captured dataset, stored in the `data` folder, consists of:
           <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4188.jpg" height="250">
         </a>
       </li>
-      TODO: fill in the rest of the calibration images
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4189.jpg?raw=true">
+          IMG_4189.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4189.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4190.jpg?raw=true">
+          IMG_4190.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4190.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4191.jpg?raw=true">
+          IMG_4191.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4191.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4192.jpg?raw=true">
+          IMG_4192.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4192.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4193.jpg?raw=true">
+          IMG_4193.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4193.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4194.jpg?raw=true">
+          IMG_4194.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4194.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4195.jpg?raw=true">
+          IMG_4195.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4195.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4196.jpg?raw=true">
+          IMG_4196.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4196.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4197.jpg?raw=true">
+          IMG_4197.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4197.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4198.jpg?raw=true">
+          IMG_4198.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4198.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4199.jpg?raw=true">
+          IMG_4199.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4199.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4200.jpg?raw=true">
+          IMG_4200.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4200.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4201.jpg?raw=true">
+          IMG_4201.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4201.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4202.jpg?raw=true">
+          IMG_4202.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4202.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4203.jpg?raw=true">
+          IMG_4203.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4203.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4204.jpg?raw=true">
+          IMG_4204.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4204.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4205.jpg?raw=true">
+          IMG_4205.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4205.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4206.jpg?raw=true">
+          IMG_4206.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4206.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4207.jpg?raw=true">
+          IMG_4207.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4207.jpg" height="250">
+        </a>
+      </li>
+      <li>
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4208.jpg?raw=true">
+          IMG_4208.jpg <br>
+          <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4208.jpg" height="250">
+        </a>
+      </li>
     </ul>
     </details>
   
