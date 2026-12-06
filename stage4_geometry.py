@@ -217,6 +217,7 @@ def run_stage4(
                 "frame2": ids[index + 1],
                 "points1": matched1[inliers],
                 "points2": matched2[inliers],
+                "inlier_matches": matches[inliers],
                 "F": F,
                 "matches": int(len(matches)),
                 "inliers": int(inliers.sum()),
@@ -408,6 +409,8 @@ def run_stage4(
     return {
         "summary": summary,
         "candidate_poses": candidate_rows,
+        "seed_indices": (best["index"], best["index"] + 1),
+        "inlier_matches": best["inlier_matches"],
         "R": R,
         "t": t,
         "points_3d": points_3d,

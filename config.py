@@ -23,3 +23,6 @@ PUBLIC_DIST = [
 ]
 F_INLIERS = None  # Stage 3 callback: points1, points2 -> Boolean mask
 H_INLIERS = None
+
+PUBLIC_GROUNDTRUTH = DATA / 'public' / 'rgbd_dataset_freiburg1_xyz' / 'groundtruth.txt'
+PUBLIC_RGB_TXT = DATA / 'public' / 'rgbd_dataset_freiburg1_xyz' / 'rgb.txt'
