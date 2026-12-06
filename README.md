@@ -119,11 +119,11 @@ The self-captured dataset, stored in the `data` folder, consists of:
     <summary>Click here for calibration images (downscaled)</summary>
     <br>
       
-    *Note: Click on each image or the file name to see the full-sized version*
+    *Note: Click on each image or the file name to see the full-sized version (will open in the same browser tab unless clicking with ctrl+click, which is recommended)*
   
     <ul>
       <li>
-        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4188.jpg" target="_blank">
+        <a href="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4188.jpg?raw=true">
           IMG_4188.jpg <br>
           <img src="https://github.com/selena75/ECE4580_Final_Project/blob/main/data/calibration/IMG_4188.jpg" height="250">
         </a>
