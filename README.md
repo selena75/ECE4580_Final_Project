@@ -54,11 +54,23 @@ This project reconstructs camera motion and a sparse 3D point cloud from monocul
 - Reconstruct a sparse 3D point cloud.
 - Evaluate camera trajectory accuracy using Absolute Trajectory Error (ATE) and Relative Pose Error (RPE) on the public dataset.
 
+### Optional Extension A — Bundle Adjustment
+
+- Jointly refine Stage 5 camera poses and 3D landmarks with sparse nonlinear least squares and a robust loss.
+- Compare reprojection error and, on the public sequence, ATE before and after refinement.
+- Optionally run camera-count runtime sweeps and compare robust-loss behavior with injected outliers.
+
 ### Optional Extension C — Optical-Flow Tracking
 
 - Track Stage 2 keypoints between consecutive keyframes with the pyramidal Lucas–Kanade tracker.
 - Feed the tracked correspondences into Stage 5 and compare its results with the descriptor-matching baseline.
 - Sweep pyramid depth and LK window size, and record track length, inlier ratio, ATE, and high-motion tracking diagnostics.
+
+### Optional Extension E — Plane Segmentation
+
+- Cluster reconstructed 3D points by position and normal, then fit planar regions with RANSAC.
+- Evaluate explained-point fraction and plane count across distance thresholds.
+- Project the fitted planes into selected frames and optionally refine their image regions with graph cuts.
 
 ## Repository Structure
 
@@ -72,6 +84,9 @@ ECE4580_Final_Project/
 ├── stage2_features.py
 ├── stage3_estimation.py
 ├── stage4_geometry.py
+├── extension_a_ba.py
+├── extension_c.py
+├── extension_e.py
 ├── test_env.py
 ├── data/
 │   ├── calibration/
@@ -103,6 +118,9 @@ ECE4580_Final_Project/
 | `stage2_features.py` | Feature detection, description, and matching functions |
 | `stage3_estimation.py` | Robust two-view estimation, panorama stitching, and Stage 3 reports |
 | `stage4_geometry.py` | Essential-matrix pose recovery, cheirality selection, triangulation, and Stage 4 reports |
+| `extension_a_ba.py` | Standalone sparse bundle adjustment of saved Stage 5 reconstructions |
+| `extension_c.py` | Pyramidal Lucas–Kanade tracking used by the `--extension-c` Stage 5 option |
+| `extension_e.py` | Standalone plane segmentation of saved Stage 5 reconstructions |
 | `test_env.py` | Synthetic tests for testing if the environment is ready to run stages |
 | `requirements.txt` | Required Python packages |
 
@@ -432,6 +450,27 @@ Extension C uses the Stage 4 selected feature method, first runs the descriptor 
 - `descriptor_vs_klt.csv`: baseline-versus-KLT track length, inlier ratio, registered keyframes, and ATE where ground truth is available.
 - `klt_parameter_sweep.csv`: results for pyramid depths 2–4 and window sigmas 2, 3, and 5 pixels.
 - `klt_fast_motion_analysis.csv`: per-pair track retention, flow/displacement, inlier ratio, and high-motion failure labels.
+
+### Run Extension A
+
+Extension A is a standalone script, not a `run_all.py` option. First generate Stage 5 reconstructions, then run bundle adjustment:
+
+```bash
+python run_all.py --stage 5
+python extension_a_ba.py --dataset both --experiments
+```
+
+By default, the script reads `results/stage5/<dataset>/stage5_reconstruction.npz` and writes results to `results/extension_a/<dataset>/`. `--experiments` adds camera-count runtime sweeps and an injected-outlier comparison of linear and Huber losses. Use `--dataset translation` or `--dataset public` to run a single dataset; `--max-nfev` sets the optimizer's function-evaluation limit. The `--test` option reads models from `results/stage5_test/` and writes to `results/extension_a_test/`.
+
+### Run Extension E
+
+Extension E is also standalone and requires saved Stage 5 reconstructions:
+
+```bash
+python extension_e.py --dataset both
+```
+
+It reads from `results/stage5/<dataset>/` and writes plane labels, fitted planes, threshold-sweep metrics, and visualizations to `results/extension_e/<dataset>/`. By default, it sweeps five plane-distance thresholds and creates image overlays for up to four views, including graph-cut refinement. Use `--no-graph-cut` to omit that refinement, or `--dataset translation` / `--dataset public` to select one dataset.
 
 ## Output Files
 
