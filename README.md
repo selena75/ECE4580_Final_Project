@@ -54,6 +54,12 @@ This project reconstructs camera motion and a sparse 3D point cloud from monocul
 - Reconstruct a sparse 3D point cloud.
 - Evaluate camera trajectory accuracy using Absolute Trajectory Error (ATE) and Relative Pose Error (RPE) on the public dataset.
 
+### Optional Extension C — Optical-Flow Tracking
+
+- Track Stage 2 keypoints between consecutive keyframes with the pyramidal Lucas–Kanade tracker.
+- Feed the tracked correspondences into Stage 5 and compare its results with the descriptor-matching baseline.
+- Sweep pyramid depth and LK window size, and record track length, inlier ratio, ATE, and high-motion tracking diagnostics.
+
 ## Repository Structure
 
 ```text
@@ -407,7 +413,25 @@ Stage 4 uses the translation clip and public sequence, reusing Stage 2 feature m
 python run_all.py --stage 5
 ```
 
-TODO: write description for running stage 5 here
+Stage 5 runs the descriptor-matching baseline on the translation video and, when configured, the public sequence. It requires the Stage 1 calibration and at least ten selected keyframes.
+
+To run Extension C alongside the Stage 5 baseline:
+
+```bash
+python run_all.py --stage 5 --extension-c
+```
+
+The extension is opt-in and does not change the default pipeline. Use `--dataset translation` or `--dataset public` to select one dataset; by default Stage 5 processes both when configured. The full pipeline can also run the extension with:
+
+```bash
+python run_all.py --stage all --extension-c
+```
+
+Extension C uses the Stage 4 selected feature method, first runs the descriptor baseline, then runs Stage 5 with KLT correspondences. Its reports are saved under `results/extension_c/<dataset>/`:
+
+- `descriptor_vs_klt.csv`: baseline-versus-KLT track length, inlier ratio, registered keyframes, and ATE where ground truth is available.
+- `klt_parameter_sweep.csv`: results for pyramid depths 2–4 and window sigmas 2, 3, and 5 pixels.
+- `klt_fast_motion_analysis.csv`: per-pair track retention, flow/displacement, inlier ratio, and high-motion failure labels.
 
 ## Output Files
 
