@@ -1,2 +1,2 @@
 registered_keyframes,total_keyframes,num_3d_points,mean_track_length,mean_reprojection_error_px,reprojection_rmse_px,observations,label,method,seed_frame1,seed_frame2,seed_reason,threshold_px,skipped_keyframes,status,runtime_s
-10,10,1893,3.6671949286846277,1.2831902622622524,1.504071761054299,6942,translation,ORB,20,30,Alternative Stage 4 geometry pair,3.0,0,ok,87.70455041062087
+10,10,1893,3.6671949286846277,1.2831902622622524,1.504071761054299,6942,translation,ORB,20,30,Alternative Stage 4 geometry pair,3.0,0,ok,87.26153632858768
