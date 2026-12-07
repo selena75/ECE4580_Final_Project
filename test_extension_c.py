@@ -5,7 +5,11 @@ import unittest
 import numpy as np
 from scipy import ndimage as ndi
 
-from extension_c import pyramidal_lucas_kanade, track_stage2_keypoints
+from extension_c import (
+    _build_klt_seed_pair_data,
+    pyramidal_lucas_kanade,
+    track_stage2_keypoints,
+)
 
 
 class PyramidalLucasKanadeTests(unittest.TestCase):
@@ -60,6 +64,37 @@ class PyramidalLucasKanadeTests(unittest.TestCase):
             np.testing.assert_array_equal(
                 pair_matches[:, 0], pair_matches[:, 1]
             )
+
+
+class KLTSeedPairDataTests(unittest.TestCase):
+    def test_seed_pair_data_excludes_descriptor_matches(self):
+        points = np.zeros((2, 2))
+        stage2_data = {
+            "SIFT": [
+                dict(i=0, j=1, points1=points, points2=points, matches=[[0, 1]]),
+                dict(i=1, j=2, points1=points, points2=points, matches=[[1, 0]]),
+            ],
+            "ORB": [
+                dict(i=0, j=1, points1=points, points2=points, matches=[[1, 0]]),
+                dict(i=1, j=2, points1=points, points2=points, matches=[[0, 1]]),
+            ],
+        }
+        tracked = [
+            dict(i=0, j=1, matches=np.array([[1, 1]])),
+            dict(i=1, j=2, matches=np.array([[0, 0]])),
+            dict(i=0, j=2, matches=np.array([[1, 1]])),
+        ]
+
+        result = _build_klt_seed_pair_data(stage2_data, "SIFT", tracked)
+
+        np.testing.assert_array_equal(
+            result["SIFT"][0]["matches"], np.array([[1, 1]])
+        )
+        np.testing.assert_array_equal(
+            result["SIFT"][1]["matches"], np.array([[0, 0]])
+        )
+        self.assertEqual(result["ORB"][0]["matches"].shape, (0, 2))
+        self.assertEqual(result["ORB"][1]["matches"].shape, (0, 2))
 
 
 if __name__ == "__main__":

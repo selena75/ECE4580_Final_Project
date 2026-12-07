@@ -62,7 +62,15 @@ def valid_points(K, a, b, X, u, v, threshold=3., min_angle=1.):
             (errors(K, a, X, u) <= threshold) & (errors(K, b, X, v) <= threshold))
 
 
-def initialize(K, cache, pair_data, result, threshold):
+def initialize(
+    K,
+    cache,
+    pair_data,
+    result,
+    threshold,
+    min_seed_points=25,
+    allow_alternative_seeds=True,
+):
     """Prefer the actual Stage 4 pair; reject an unusable low-parallax seed."""
     a = (np.eye(3), np.zeros(3))
     method = result['summary']['selected_method']
@@ -81,8 +89,13 @@ def initialize(K, cache, pair_data, result, threshold):
         m, X = m[keep], X[keep]
     u, v = cache[method][i][0][m[:,0]], cache[method][j][0][m[:,1]]
     ok = valid_points(K, a, b, X, u, v, threshold)
-    if ok.sum() >= 25:
+    if ok.sum() >= min_seed_points:
         return method, i, j, b, X[ok], m[ok], 'Stage 4 selected pair'
+    if not allow_alternative_seeds:
+        raise RuntimeError(
+            f'Selected Stage 4 seed has only {ok.sum()} valid tracked points; '
+            f'at least {min_seed_points} are required for this reconstruction.'
+        )
     # Stage 4 ranks by F inliers; that alone can favor weak-baseline pairs.
     # Try strong alternative Stage 4-style pairs (including nonadjacent views).
     print('Stage 4 seed has too few valid parallax points; trying alternative pairs.')
@@ -145,8 +158,26 @@ def register_camera(K, X, uv, threshold=3.):
     return pose, inds
 
 
-def reconstruct(K, cache, pair_data, stage4_result, ratio=.75, threshold=3., progress=True):
-    method, i, j, b, X0, m, seed_reason = initialize(K,cache,pair_data,stage4_result,threshold)
+def reconstruct(
+    K,
+    cache,
+    pair_data,
+    stage4_result,
+    ratio=.75,
+    threshold=3.,
+    progress=True,
+    min_seed_points=25,
+    allow_alternative_seeds=True,
+):
+    method, i, j, b, X0, m, seed_reason = initialize(
+        K,
+        cache,
+        pair_data,
+        stage4_result,
+        threshold,
+        min_seed_points=min_seed_points,
+        allow_alternative_seeds=allow_alternative_seeds,
+    )
     data = cache[method]
     n = len(data)
     poses = {i:(np.eye(3),np.zeros(3)), j:b}
@@ -398,12 +429,17 @@ def save_model(model,out,ids):
 
 
 def run_stage5(frames,ids,K,label,stage4_result,feature_cache,pair_data,output=c.OUTPUT/'stage5',
-               groundtruth_path=None,public_paths=None,threshold=3.,ratio=.75,sweep=False):
+               groundtruth_path=None,public_paths=None,threshold=3.,ratio=.75,sweep=False,
+               min_seed_points=25,allow_alternative_seeds=True):
     start=perf_counter(); out=Path(output)/label; out.mkdir(parents=True,exist_ok=True)
     if len(frames)<10: raise ValueError('Stage 5 requires at least ten keyframes.')
     K=np.asarray(K,float)
     print(f'\nStage 5 {label}: {len(frames)} selected keyframes')
-    model=reconstruct(K,feature_cache,pair_data,stage4_result,ratio,threshold)
+    model=reconstruct(
+        K,feature_cache,pair_data,stage4_result,ratio,threshold,
+        min_seed_points=min_seed_points,
+        allow_alternative_seeds=allow_alternative_seeds,
+    )
     metrics,rows=summarize(model)
     metrics.update(label=label,method=model['method'],seed_frame1=ids[model['seed'][0]],seed_frame2=ids[model['seed'][1]],
                    seed_reason=model['seed_reason'],threshold_px=threshold,skipped_keyframes=len(model['skipped']),

@@ -80,6 +80,8 @@ def main():
                     frames, ids, K, label, stage4_result, feature_cache,
                     stage2_pair_data, output=stage5_output, ratio=c.RATIO,
                     sweep=args.sweep,
+                    min_seed_points=8 if args.extension_c else 25,
+                    allow_alternative_seeds=not args.extension_c,
                 )
                 if args.extension_c:
                     run_extension_c(
@@ -128,6 +130,8 @@ def main():
                     stage2_pair_data, output=stage5_output,
                     groundtruth_path=gt, public_paths=paths,
                     ratio=c.RATIO, sweep=args.sweep,
+                    min_seed_points=8 if args.extension_c else 25,
+                    allow_alternative_seeds=not args.extension_c,
                 )
                 if args.extension_c:
                     run_extension_c(

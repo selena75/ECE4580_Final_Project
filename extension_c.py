@@ -406,6 +406,33 @@ def _run_parameter_sweep(frames, keypoints):
     return sweep_rows, default_matches, default_diagnostics, default_sweep_row
 
 
+def _build_klt_seed_pair_data(stage2_pair_data, method, tracked_pair_data):
+    """Keep only adjacent KLT matches for the Stage 4 KLT seed estimate."""
+    tracked_adjacent = {
+        (pair['i'], pair['j']): pair
+        for pair in tracked_pair_data
+        if pair['j'] == pair['i'] + 1
+    }
+    seed_pair_data = {}
+    for feature_method, pairs in stage2_pair_data.items():
+        seed_pairs = []
+        for pair in pairs:
+            seed_pair = dict(pair)
+            if feature_method == method:
+                tracked = tracked_adjacent.get((pair['i'], pair['j']))
+                if tracked is None:
+                    raise ValueError(
+                        f'Missing KLT matches for adjacent pair '
+                        f'{pair["i"]}-{pair["j"]}.'
+                    )
+                seed_pair['matches'] = tracked['matches']
+            else:
+                seed_pair['matches'] = np.empty((0, 2), dtype=int)
+            seed_pairs.append(seed_pair)
+        seed_pair_data[feature_method] = seed_pairs
+    return seed_pair_data
+
+
 def run_extension_c(
     frames,
     ids,
@@ -421,9 +448,16 @@ def run_extension_c(
     ratio=0.75,
 ):
     """Run the KLT parameter sweep and compare KLT-fed Stage 5 to baseline."""
+    from stage4_geometry import run_stage4
     from stage5_sfm import run_stage5
 
     method = stage4_result['summary']['selected_method']
+    if baseline_metrics['method'] != method:
+        raise RuntimeError(
+            f'Descriptor baseline used {baseline_metrics["method"]}, '
+            f'but Extension C is tracking {method}. Run Stage 5 with '
+            '--extension-c to compare the same feature method.'
+        )
     keypoints = [frame_data[0] for frame_data in feature_cache[method]]
     output = Path(output)
     out = output / label
@@ -443,6 +477,23 @@ def run_extension_c(
     write_tracking_report(out / 'klt_fast_motion_analysis.csv', default_diagnostics)
     write_tracking_report(out / 'klt_parameter_sweep.csv', sweep_rows)
 
+    klt_seed_pair_data = _build_klt_seed_pair_data(
+        stage2_pair_data, method, default_matches
+    )
+    klt_stage4_result = run_stage4(
+        frames,
+        ids,
+        K,
+        label,
+        output=out / 'seed_stage4',
+        stage2_pair_data=klt_seed_pair_data,
+    )
+    if klt_stage4_result['summary']['selected_method'] != method:
+        raise RuntimeError(
+            'KLT seed estimation selected a different feature method; '
+            'refusing to report a descriptor-based reconstruction as KLT.'
+        )
+
     klt_pair_data = dict(stage2_pair_data)
     klt_pair_data[method] = default_matches
     _, klt_metrics = run_stage5(
@@ -450,14 +501,20 @@ def run_extension_c(
         ids,
         K,
         label,
-        stage4_result,
+        klt_stage4_result,
         feature_cache,
         klt_pair_data,
         output=output,
         groundtruth_path=groundtruth_path,
         public_paths=public_paths,
         ratio=ratio,
+        min_seed_points=8,
+        allow_alternative_seeds=False,
     )
+    if klt_metrics['method'] != method:
+        raise RuntimeError(
+            f'KLT Stage 5 used {klt_metrics["method"]}, expected {method}.'
+        )
     if default_sweep_row is None:
         raise RuntimeError('Default KLT parameter sweep result was not generated')
     comparison = dict(
@@ -474,6 +531,10 @@ def run_extension_c(
         klt_registered_keyframes=klt_metrics['registered_keyframes'],
         descriptor_ate_rmse_m=baseline_metrics.get('ate_rmse_m'),
         klt_ate_rmse_m=klt_metrics.get('ate_rmse_m'),
+        descriptor_seed_frame1=baseline_metrics['seed_frame1'],
+        descriptor_seed_frame2=baseline_metrics['seed_frame2'],
+        klt_seed_frame1=klt_metrics['seed_frame1'],
+        klt_seed_frame2=klt_metrics['seed_frame2'],
     )
     write_tracking_report(out / 'descriptor_vs_klt.csv', [comparison])
     return klt_metrics
