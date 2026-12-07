@@ -466,7 +466,7 @@ It reads from `results/stage5/<dataset>/` and writes plane labels, fitted planes
 
 ## Output Files
 
-Stage outputs are grouped in `results/stage1/` through `results/stage5/`. The public-sequence outputs are created only when its data and calibration are configured. `run_all.py` also saves the processing-resolution camera matrices in the `results/` root.
+Stage outputs are grouped in `results/stage1/` through `results/stage5/`, with extensions also producing their own outputs under `results`. The public-sequence outputs are created only when its data and calibration are configured. `run_all.py` also saves the processing-resolution camera matrices in the `results/` root.
 
 | Path | Description |
 | --- | --- |
@@ -495,6 +495,20 @@ Stage outputs are grouped in `results/stage1/` through `results/stage5/`. The pu
 | `results/stage5/public/stage5_trajectory.png` and `stage5_drift.png` | Aligned trajectory and public-sequence error/track plots, when enough ground-truth poses are available |
 | `results/stage5/<dataset>/stage5_drift_indicators.png` | Reprojection-error and track-count indicators for the translation sequence |
 | `results/stage5/<dataset>/stage5_threshold_sweep.csv` and `.png` | Optional threshold sweep outputs, produced with `--sweep` |
+| `results/extension_a/<dataset>/ba_summary.csv` and `ba_reconstruction.npz` | Bundle-adjustment metrics and optimized reconstruction |
+| `results/extension_a/<dataset>/ba_reprojection.png` and `ba_trajectory.png` | Before/after reprojection plot and, for the public sequence, aligned trajectory plot |
+| `results/extension_a/<dataset>/ba_runtime_sweep.csv` and `.png` | Optional camera-count runtime results, produced with `--experiments` |
+| `results/extension_a/<dataset>/ba_outlier_ablation.csv` and `.png` | Optional linear-versus-Huber outlier experiment, produced with `--experiments` |
+| `results/extension_c/<dataset>/descriptor_vs_klt.csv` | Descriptor-baseline versus KLT tracking and Stage 5 comparison |
+| `results/extension_c/<dataset>/klt_parameter_sweep.csv` | Track statistics over pyramid-depth and window-sigma combinations |
+| `results/extension_c/<dataset>/klt_fast_motion_analysis.csv` | Per-pair KLT retention, motion, inlier, and failure diagnostics |
+| `results/extension_c/<dataset>/stage5_*` and `growth_frames/` | Stage 5 metrics, KLT-fed reconstruction, plots, and map snapshots |
+| `results/extension_e/<dataset>/summary.csv` and `planes.csv` | Plane-segmentation summary and fitted plane parameters/support |
+| `results/extension_e/<dataset>/plane_segmentation.npz` | Point labels, fitted planes, normals, and clustering data |
+| `results/extension_e/<dataset>/threshold_sweep.csv` and `.png` | Explained-point fraction and plane-count results across distance thresholds |
+| `results/extension_e/<dataset>/segmented_cloud.ply` and `plane_cloud.png` | Color-labeled point cloud and baseline-versus-segmented visualization |
+| `results/extension_e/<dataset>/frame_<id>_planes.png` and `frame_<id>_comparison.png` | Projected plane overlays on selected source frames |
+| `results/extension_e/<dataset>/frame_<id>_graphcut.png` | Optional graph-cut-refined overlays; produced by default when views are rendered |
 
 When `--limit` is used with Stage 5, its outputs are written under `results/stage5_test/` instead.
 
