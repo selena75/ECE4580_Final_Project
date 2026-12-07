@@ -69,7 +69,16 @@ def initialize(K, cache, pair_data, result, threshold):
     i, j = result['seed_indices']
     m = np.asarray(result['inlier_matches'], int)
     b = (result['R'], result['t'].reshape(3))
-    X = result['points_3d']
+    X = np.asarray(result['points_3d'])
+    seed_pair = next(
+        (pair for pair in pair_data.get(method, [])
+         if pair['i'] == i and pair['j'] == j),
+        None,
+    )
+    if seed_pair is not None:
+        tracked = set(map(tuple, np.asarray(seed_pair['matches'], int)))
+        keep = np.asarray([tuple(match) in tracked for match in m], dtype=bool)
+        m, X = m[keep], X[keep]
     u, v = cache[method][i][0][m[:,0]], cache[method][j][0][m[:,1]]
     ok = valid_points(K, a, b, X, u, v, threshold)
     if ok.sum() >= 25:
@@ -148,6 +157,13 @@ def reconstruct(K, cache, pair_data, stage4_result, ratio=.75, threshold=3., pro
     snapshots = []
     order = [i,j]
     match_cache = {}
+    provided_matches = {}
+    for pair in pair_data.get(method, []):
+        first, second = sorted((pair['i'], pair['j']))
+        matches = np.asarray(pair['matches'], dtype=int).reshape(-1, 2)
+        provided_matches[first, second] = (
+            matches if pair['i'] == first else matches[:, ::-1]
+        )
 
     def add_point(X, observations):
         nonlocal next_id
@@ -189,7 +205,12 @@ def reconstruct(K, cache, pair_data, stage4_result, ratio=.75, threshold=3., pro
     def get_matches(f,g):
         a,b = sorted((f,g))
         if (a,b) not in match_cache:
-            match_cache[a,b] = match_descriptors(data[a][1],data[b][1],method,ratio)
+            if (a,b) in provided_matches:
+                match_cache[a,b] = provided_matches[a,b]
+            else:
+                match_cache[a,b] = match_descriptors(
+                    data[a][1],data[b][1],method,ratio
+                )
         m = match_cache[a,b]
         return m if f==a else m[:,::-1]
 
