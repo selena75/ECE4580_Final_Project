@@ -104,15 +104,13 @@ def pyramidal_lucas_kanade(
 
     pyramid1 = _image_pyramid(I1, levels, sigma)
     pyramid2 = _image_pyramid(I2, levels, sigma)
-    flow_u = flow_v = None
+    flow_u = np.zeros_like(pyramid1[-1])
+    flow_v = np.zeros_like(pyramid2[-1])
 
     for first, second in zip(reversed(pyramid1), reversed(pyramid2)):
         height, width = first.shape
         yy, xx = np.mgrid[:height, :width]
-        if flow_u is None:
-            flow_u = np.zeros_like(first)
-            flow_v = np.zeros_like(first)
-        else:
+        if flow_u.shape != first.shape:
             old_height, old_width = flow_u.shape
             sample_y, sample_x = np.mgrid[:height, :width]
             sample_y = sample_y * old_height / height
@@ -345,34 +343,11 @@ def write_tracking_report(path, rows):
         writer.writerows(rows)
 
 
-def run_extension_c(
-    frames,
-    ids,
-    K,
-    label,
-    stage4_result,
-    feature_cache,
-    stage2_pair_data,
-    baseline_metrics,
-    output,
-    groundtruth_path=None,
-    public_paths=None,
-    ratio=0.75,
-):
-    """Run the KLT parameter sweep and compare KLT-fed Stage 5 to baseline."""
+def _descriptor_inlier_ratios(pair_data, method):
     from stage3_estimation import ransac_fundamental
-    from stage5_sfm import run_stage5
 
-    method = stage4_result['summary']['selected_method']
-    keypoints = [frame_data[0] for frame_data in feature_cache[method]]
-    output = Path(output)
-    out = output / label
-    out.mkdir(parents=True, exist_ok=True)
-    sweep_rows = []
-    default_matches = default_diagnostics = None
-    default_sweep_row = None
-    descriptor_inlier_ratios = []
-    for pair in stage2_pair_data.get(method, []):
+    ratios = []
+    for pair in pair_data.get(method, []):
         matches = np.asarray(pair['matches'], dtype=int).reshape(-1, 2)
         if len(matches) < 8:
             continue
@@ -382,10 +357,15 @@ def run_extension_c(
             _, inliers = ransac_fundamental(
                 first, second, thresh=3.0, seed=pair['i']
             )
-            descriptor_inlier_ratios.append(float(np.mean(inliers)))
+            ratios.append(float(np.mean(inliers)))
         except (ValueError, np.linalg.LinAlgError, FloatingPointError):
             continue
+    return ratios
 
+
+def _run_parameter_sweep(frames, keypoints):
+    sweep_rows = []
+    default_matches = default_diagnostics = default_sweep_row = None
     for levels in (2, 3, 4):
         for win_sigma in (2.0, 3.0, 5.0):
             pairs, diagnostics, summary = track_stage2_keypoints(
@@ -423,6 +403,37 @@ def run_extension_c(
             if levels == 3 and win_sigma == 3.0:
                 default_matches, default_diagnostics = pairs, diagnostics
                 default_sweep_row = sweep_rows[-1]
+    return sweep_rows, default_matches, default_diagnostics, default_sweep_row
+
+
+def run_extension_c(
+    frames,
+    ids,
+    K,
+    label,
+    stage4_result,
+    feature_cache,
+    stage2_pair_data,
+    baseline_metrics,
+    output,
+    groundtruth_path=None,
+    public_paths=None,
+    ratio=0.75,
+):
+    """Run the KLT parameter sweep and compare KLT-fed Stage 5 to baseline."""
+    from stage5_sfm import run_stage5
+
+    method = stage4_result['summary']['selected_method']
+    keypoints = [frame_data[0] for frame_data in feature_cache[method]]
+    output = Path(output)
+    out = output / label
+    out.mkdir(parents=True, exist_ok=True)
+    sweep_rows = []
+    descriptor_inlier_ratios = _descriptor_inlier_ratios(
+        stage2_pair_data, method
+    )
+    (sweep_rows, default_matches, default_diagnostics,
+     default_sweep_row) = _run_parameter_sweep(frames, keypoints)
 
     if default_diagnostics is None:
         raise RuntimeError('Default KLT parameter sweep result was not generated')
