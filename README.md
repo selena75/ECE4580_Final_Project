@@ -454,6 +454,14 @@ python run_all.py --stage 5 --extension-c
 
 By default, it processes the translation video and the public sequence if configured. Add `--dataset translation` or `--dataset public` to select one dataset. The full pipeline can run the extension with `python run_all.py --stage all --extension-c`. Reports are written to `results/extension_c/<dataset>/`: `descriptor_vs_klt.csv` compares baseline and KLT metrics, `klt_parameter_sweep.csv` records the pyramid-depth and window-size sweep, and `klt_fast_motion_analysis.csv` contains per-pair tracking and failure diagnostics.
 
+**However**, for much faster runtime and quicker test, use the following command instead:
+
+```bash
+python run_all.py --stage 5 --dataset translation --limit 10 --extension_c
+```
+
+This runs extension C but on only one of the datasets and using only ten keyframes (instead of all selected keyframes, which is the default).
+
 ### Run Extension E
 
 Extension E is also standalone and requires saved Stage 5 reconstructions:

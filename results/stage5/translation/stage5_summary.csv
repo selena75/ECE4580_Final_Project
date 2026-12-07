@@ -1,0 +1,2 @@
+registered_keyframes,total_keyframes,num_3d_points,mean_track_length,mean_reprojection_error_px,reprojection_rmse_px,observations,label,method,seed_frame1,seed_frame2,seed_reason,threshold_px,skipped_keyframes,status,runtime_s
+110,110,33208,3.400596241869429,1.0832634909751788,1.3637244783872051,112927,translation,SIFT,400,410,Alternative Stage 4 geometry pair,3.0,0,ok,243.93498013308272
