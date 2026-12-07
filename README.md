@@ -54,19 +54,19 @@ This project reconstructs camera motion and a sparse 3D point cloud from monocul
 - Reconstruct a sparse 3D point cloud.
 - Evaluate camera trajectory accuracy using Absolute Trajectory Error (ATE) and Relative Pose Error (RPE) on the public dataset.
 
-### Optional Extension A — Bundle Adjustment
+### Extension A — Bundle Adjustment
 
 - Jointly refine Stage 5 camera poses and 3D landmarks with sparse nonlinear least squares and a robust loss.
 - Compare reprojection error and, on the public sequence, ATE before and after refinement.
 - Optionally run camera-count runtime sweeps and compare robust-loss behavior with injected outliers.
 
-### Optional Extension C — Optical-Flow Tracking
+### Extension C — Optical-Flow Tracking
 
 - Track Stage 2 keypoints between consecutive keyframes with the pyramidal Lucas–Kanade tracker.
 - Feed the tracked correspondences into Stage 5 and compare its results with the descriptor-matching baseline.
 - Sweep pyramid depth and LK window size, and record track length, inlier ratio, ATE, and high-motion tracking diagnostics.
 
-### Optional Extension E — Plane Segmentation
+### Extension E — Plane Segmentation
 
 - Cluster reconstructed 3D points by position and normal, then fit planar regions with RANSAC.
 - Evaluate explained-point fraction and plane count across distance thresholds.
@@ -299,21 +299,32 @@ Depth images are not required for the current monocular reconstruction pipeline.
 
 All processing parameters and dataset paths are defined in `config.py`.
 
-### Camera Calibration Parameters
+<details>
+<summary> Camera Calibration Parameters </summary>
 
 ```python
 PATTERN = (9, 6)
 SQUARE_MM = 25.0
 ```
 
-### Video Paths
+</details>
+
+<details>
+<summary> Video Paths </summary>
 
 ```python
 TRANSLATION_VIDEO = DATA / 'translation.mp4'
 ROTATION_VIDEO = DATA / 'rotation.mp4'
 ```
 
-### Feature Detection Parameters
+</details>
+
+<details>
+<summary> Feature Detection Parameters </summary>
+
+- `STRIDE`: Select one keyframe every ten frames.
+- `MAX_POINTS`: Target maximum number of feature points per image.
+- `RATIO`: Lowe's ratio test threshold.
 
 ```python
 STRIDE = 10
@@ -321,11 +332,12 @@ MAX_POINTS = 1500
 RATIO = 0.75
 ```
 
-- `STRIDE`: Select one keyframe every ten frames.
-- `MAX_POINTS`: Target maximum number of feature points per image.
-- `RATIO`: Lowe's ratio test threshold.
+</details>
 
-### Public Dataset Parameters
+<details>
+<summary> Public Dataset Parameters </summary>
+
+The public dataset uses the provided Freiburg 1 RGB camera calibration parameters instead of the parameters calculated in Stage 1.
 
 ```python
 PUBLIC_RGB = DATA / 'public' / 'rgb'
@@ -345,7 +357,7 @@ PUBLIC_DIST = [
 ]
 ```
 
-The public dataset uses the provided Freiburg 1 RGB camera calibration parameters instead of the parameters calculated in Stage 1.
+</details>
 
 ## How to Run
 
