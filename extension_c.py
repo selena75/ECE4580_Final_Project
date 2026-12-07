@@ -343,3 +343,126 @@ def write_tracking_report(path, rows):
         writer = csv.DictWriter(output, fieldnames=list(rows[0]))
         writer.writeheader()
         writer.writerows(rows)
+
+
+def run_extension_c(
+    frames,
+    ids,
+    K,
+    label,
+    stage4_result,
+    feature_cache,
+    stage2_pair_data,
+    baseline_metrics,
+    output,
+    groundtruth_path=None,
+    public_paths=None,
+    ratio=0.75,
+):
+    """Run the KLT parameter sweep and compare KLT-fed Stage 5 to baseline."""
+    from stage3_estimation import ransac_fundamental
+    from stage5_sfm import run_stage5
+
+    method = stage4_result['summary']['selected_method']
+    keypoints = [frame_data[0] for frame_data in feature_cache[method]]
+    output = Path(output)
+    out = output / label
+    out.mkdir(parents=True, exist_ok=True)
+    sweep_rows = []
+    default_matches = default_diagnostics = None
+    default_sweep_row = None
+    descriptor_inlier_ratios = []
+    for pair in stage2_pair_data.get(method, []):
+        matches = np.asarray(pair['matches'], dtype=int).reshape(-1, 2)
+        if len(matches) < 8:
+            continue
+        first = pair['points1'][matches[:, 0]]
+        second = pair['points2'][matches[:, 1]]
+        try:
+            _, inliers = ransac_fundamental(
+                first, second, thresh=3.0, seed=pair['i']
+            )
+            descriptor_inlier_ratios.append(float(np.mean(inliers)))
+        except (ValueError, np.linalg.LinAlgError, FloatingPointError):
+            continue
+
+    for levels in (2, 3, 4):
+        for win_sigma in (2.0, 3.0, 5.0):
+            pairs, diagnostics, summary = track_stage2_keypoints(
+                frames,
+                keypoints,
+                levels=levels,
+                win_sigma=win_sigma,
+            )
+            diagnostics = evaluate_tracking(diagnostics, pairs)
+            inlier_ratios = [
+                row['inlier_ratio'] for row in diagnostics
+                if row['inlier_ratio'] is not None
+            ]
+            sweep_rows.append(
+                dict(
+                    pyramid_levels=levels,
+                    window_sigma_px=win_sigma,
+                    **summary,
+                    mean_pair_retention_ratio=float(np.mean(
+                        [row['retention_ratio'] for row in diagnostics]
+                    )),
+                    mean_pair_inlier_ratio=float(np.mean(inlier_ratios))
+                    if inlier_ratios else None,
+                    high_motion_pairs=sum(
+                        row['median_displacement_px'] is not None
+                        and row['median_displacement_px'] >= 20.0
+                        for row in diagnostics
+                    ),
+                    high_motion_low_retention_pairs=sum(
+                        row['failure_analysis'] == 'high motion with low retention'
+                        for row in diagnostics
+                    ),
+                )
+            )
+            if levels == 3 and win_sigma == 3.0:
+                default_matches, default_diagnostics = pairs, diagnostics
+                default_sweep_row = sweep_rows[-1]
+
+    if default_diagnostics is None:
+        raise RuntimeError('Default KLT parameter sweep result was not generated')
+    for row in default_diagnostics:
+        row['source_frame_id1'] = ids[row['frame1']]
+        row['source_frame_id2'] = ids[row['frame2']]
+    write_tracking_report(out / 'klt_fast_motion_analysis.csv', default_diagnostics)
+    write_tracking_report(out / 'klt_parameter_sweep.csv', sweep_rows)
+
+    klt_pair_data = dict(stage2_pair_data)
+    klt_pair_data[method] = default_matches
+    _, klt_metrics = run_stage5(
+        frames,
+        ids,
+        K,
+        label,
+        stage4_result,
+        feature_cache,
+        klt_pair_data,
+        output=output,
+        groundtruth_path=groundtruth_path,
+        public_paths=public_paths,
+        ratio=ratio,
+    )
+    if default_sweep_row is None:
+        raise RuntimeError('Default KLT parameter sweep result was not generated')
+    comparison = dict(
+        label=label,
+        method=method,
+        descriptor_mean_track_length=baseline_metrics['mean_track_length'],
+        descriptor_mean_pair_inlier_ratio=float(np.mean(descriptor_inlier_ratios))
+        if descriptor_inlier_ratios else None,
+        klt_mean_track_length=klt_metrics['mean_track_length'],
+        klt_tracker_mean_track_length=default_sweep_row['mean_track_length'],
+        klt_tracker_mean_inlier_ratio=default_sweep_row['mean_pair_inlier_ratio'],
+        klt_tracker_mean_retention_ratio=default_sweep_row['mean_pair_retention_ratio'],
+        descriptor_registered_keyframes=baseline_metrics['registered_keyframes'],
+        klt_registered_keyframes=klt_metrics['registered_keyframes'],
+        descriptor_ate_rmse_m=baseline_metrics.get('ate_rmse_m'),
+        klt_ate_rmse_m=klt_metrics.get('ate_rmse_m'),
+    )
+    write_tracking_report(out / 'descriptor_vs_klt.csv', [comparison])
+    return klt_metrics
