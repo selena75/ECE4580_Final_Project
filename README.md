@@ -466,26 +466,61 @@ It reads from `results/stage5/<dataset>/` and writes plane labels, fitted planes
 
 ## Output Files
 
-Stage outputs are grouped in `results/stage1/` through `results/stage5/`, with extensions also producing their own outputs under `results`. The public-sequence outputs are created only when its data and calibration are configured. `run_all.py` also saves the processing-resolution camera matrices in the `results/` root.
+Stage outputs are grouped in `results/stage1/` through `results/stage5/`, with extensions also producing their own outputs under `results`. The public-sequence outputs are created only when its data and calibration are configured. Expand a section to see its output files.
+
+<details>
+<summary>Stage 1 outputs</summary>
 
 | Path | Description |
 | --- | --- |
 | `results/stage1/calibration.npz` | Estimated intrinsics, distortion, calibration size, and per-view errors |
 | `results/stage1/stage1_residuals.png` | Calibration reprojection-error comparison |
+
+</details>
+
+<details>
+<summary>Stage 2 outputs</summary>
+
+| Path | Description |
+| --- | --- |
 | `results/<dataset>_K.npy` | Intrinsics scaled to the processing resolution |
 | `results/stage2/<dataset>_keypoints.csv` | Keypoint counts by detector and frame |
 | `results/stage2/<dataset>_matches.csv` | Putative match counts and inlier ratios, if an inlier estimator is configured |
 | `results/stage2/<dataset>_<method>_putative.png` | Putative-match visualization for Harris, SIFT, or ORB |
 | `results/stage2/<dataset>_<method>_inliers.png` | Inlier-match visualization; written only when an inlier estimator is configured |
+
+</details>
+
+<details>
+<summary>Stage 3 outputs</summary>
+
+| Path | Description |
+| --- | --- |
 | `results/stage3/<dataset>_stage3_pairs.csv` | Per-pair homography and fundamental-matrix fit results |
 | `results/stage3/<dataset>_stage3_threshold_sweep.csv` and `.png` | Threshold sweep data and plot |
 | `results/stage3/<dataset>_stage3_summary.csv` | Best fundamental-matrix fit and symmetric epipolar distance |
 | `results/stage3/rotation_stage3_panorama.png` | Project panorama built from the rotation clip |
 | `results/stage3/rotation_stage3_opencv_stitcher.png` and `_panorama_comparison.png` | OpenCV baseline and side-by-side qualitative comparison |
+
+</details>
+
+<details>
+<summary>Stage 4 outputs</summary>
+
+| Path | Description |
+| --- | --- |
 | `results/stage4/<dataset>/stage4_pose_candidates.csv` | Four relative-pose candidates and cheirality counts |
 | `results/stage4/<dataset>/stage4_summary.csv` | Selected pair, inliers, and per-view mean reprojection errors |
 | `results/stage4/<dataset>/stage4_sparse_cloud.png` | Triangulated points and both camera frusta |
 | `results/stage4/<dataset>/stage4_scale_note.txt` | Scale ambiguity and suggested scale reference |
+
+</details>
+
+<details>
+<summary>Stage 5 outputs</summary>
+
+| Path | Description |
+| --- | --- |
 | `results/stage5/<dataset>/stage5_summary.csv` | Reconstruction metrics, including camera/landmark counts, track length, reprojection error, and public-sequence trajectory metrics when available |
 | `results/stage5/<dataset>/stage5_per_keyframe.csv` | Registered-camera and track metrics for each keyframe |
 | `results/stage5/<dataset>/stage5_reconstruction.npz` | Poses, sparse 3D points, and 2D observations; input to Extensions A and E |
@@ -495,24 +530,55 @@ Stage outputs are grouped in `results/stage1/` through `results/stage5/`, with e
 | `results/stage5/public/stage5_trajectory.png` and `stage5_drift.png` | Aligned trajectory and public-sequence error/track plots, when enough ground-truth poses are available |
 | `results/stage5/<dataset>/stage5_drift_indicators.png` | Reprojection-error and track-count indicators for the translation sequence |
 | `results/stage5/<dataset>/stage5_threshold_sweep.csv` and `.png` | Optional threshold sweep outputs, produced with `--sweep` |
+
+When `--limit` is used with Stage 5, its outputs are written under `results/stage5_test/` instead.
+
+</details>
+
+<details>
+<summary>Extension A outputs</summary>
+
+| Path | Description |
+| --- | --- |
 | `results/extension_a/<dataset>/ba_summary.csv` and `ba_reconstruction.npz` | Bundle-adjustment metrics and optimized reconstruction |
 | `results/extension_a/<dataset>/ba_reprojection.png` and `ba_trajectory.png` | Before/after reprojection plot and, for the public sequence, aligned trajectory plot |
 | `results/extension_a/<dataset>/ba_runtime_sweep.csv` and `.png` | Optional camera-count runtime results, produced with `--experiments` |
 | `results/extension_a/<dataset>/ba_outlier_ablation.csv` and `.png` | Optional linear-versus-Huber outlier experiment, produced with `--experiments` |
+
+</details>
+
+<details>
+<summary>Extension C outputs</summary>
+
+| Path | Description |
+| --- | --- |
 | `results/extension_c/<dataset>/descriptor_vs_klt.csv` | Descriptor-baseline versus KLT tracking and Stage 5 comparison |
 | `results/extension_c/<dataset>/klt_parameter_sweep.csv` | Track statistics over pyramid-depth and window-sigma combinations |
 | `results/extension_c/<dataset>/klt_fast_motion_analysis.csv` | Per-pair KLT retention, motion, inlier, and failure diagnostics |
-| `results/extension_c/<dataset>/stage5_*` and `growth_frames/` | Stage 5 metrics, KLT-fed reconstruction, plots, and map snapshots |
+| `results/extension_c/<dataset>/stage5_summary.csv` and `stage5_reconstruction.npz` | Stage 5 metrics and reconstruction using KLT correspondences |
+| `results/extension_c/<dataset>/stage5_per_keyframe.csv` | Per-keyframe KLT-fed registration and track metrics |
+| `results/extension_c/<dataset>/stage5_cloud.ply`, `stage5_cloud.png`, `stage5_growth.csv`, and `stage5_growth.png` | KLT-fed sparse cloud, camera trajectory, and landmark-growth plot/data |
+| `results/extension_c/<dataset>/growth_frames/` | KLT-fed map-growth snapshots |
+| `results/extension_c/public/stage5_trajectory.png` and `stage5_drift.png` | KLT-fed aligned public trajectory and tracking/error plots, when ground-truth evaluation succeeds |
+| `results/extension_c/translation/stage5_drift_indicators.png` | KLT-fed reprojection-error and track-count indicators |
+
+</details>
+
+<details>
+<summary>Extension E outputs</summary>
+
+| Path | Description |
+| --- | --- |
 | `results/extension_e/<dataset>/summary.csv` and `planes.csv` | Plane-segmentation summary and fitted plane parameters/support |
 | `results/extension_e/<dataset>/plane_segmentation.npz` | Point labels, fitted planes, normals, and clustering data |
 | `results/extension_e/<dataset>/threshold_sweep.csv` and `.png` | Explained-point fraction and plane-count results across distance thresholds |
 | `results/extension_e/<dataset>/segmented_cloud.ply` and `plane_cloud.png` | Color-labeled point cloud and baseline-versus-segmented visualization |
 | `results/extension_e/<dataset>/frame_<id>_planes.png` and `frame_<id>_comparison.png` | Projected plane overlays on selected source frames |
-| `results/extension_e/<dataset>/frame_<id>_graphcut.png` | Optional graph-cut-refined overlays; produced by default when views are rendered |
+| `results/extension_e/<dataset>/frame_<id>_graphcut.png` | Graph-cut-refined overlays, produced by default when views are rendered |
 
-When `--limit` is used with Stage 5, its outputs are written under `results/stage5_test/` instead.
+</details>
 
-Quick explanation of file name terms used here:
+Quick explanation of file name terms used in the tables above:
 * `<dataset>` is `translation`, `rotation`, or `public`
 * `<method>` is `Harris`, `SIFT`, or `ORB`
 
