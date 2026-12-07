@@ -84,7 +84,7 @@ ECE4580_Final_Project/
 ├── stage2_features.py
 ├── stage3_estimation.py
 ├── stage4_geometry.py
-├── extension_a_ba.py
+├── extension_a_.py
 ├── extension_c.py
 ├── extension_e.py
 ├── test_env.py
@@ -118,7 +118,7 @@ ECE4580_Final_Project/
 | `stage2_features.py` | Feature detection, description, and matching functions |
 | `stage3_estimation.py` | Robust two-view estimation, panorama stitching, and Stage 3 reports |
 | `stage4_geometry.py` | Essential-matrix pose recovery, cheirality selection, triangulation, and Stage 4 reports |
-| `extension_a_ba.py` | Standalone sparse bundle adjustment of saved Stage 5 reconstructions |
+| `extension_a.py` | Standalone sparse bundle adjustment of saved Stage 5 reconstructions |
 | `extension_c.py` | Pyramidal Lucas–Kanade tracking used by the `--extension-c` Stage 5 option |
 | `extension_e.py` | Standalone plane segmentation of saved Stage 5 reconstructions |
 | `test_env.py` | Synthetic tests for testing if the environment is ready to run stages |
@@ -357,9 +357,9 @@ Run all commands from the directory containing `run_all.py`.
 python run_all.py
 ```
 
-This command runs Stages 1–5. TODO: verify after stage 5 is implemented that it actually does this
+This command runs Stages 1–5 in order. Stage 1 needs usable calibration images and a configured checkerboard square size; later stages skip datasets that are not configured or available.
 
-Using the argument `--stage` and an integer from 1 to 5 runs only that stage. When run on its own, a stage recomputes any inputs it needs from earlier stages instead of loading their saved outputs. The argument `--all` may also be used to run all stages, and is considered the default when no argument is provided.
+Use `--stage` with an integer from 1 to 5 to run a single stage. Stages that need earlier results recompute their inputs during that run rather than loading intermediate stage outputs. Use `--stage all` to explicitly run the full pipeline; it is also the default when no stage is specified.
 
 ### Run Stage 1
 
@@ -431,25 +431,7 @@ Stage 4 uses the translation clip and public sequence, reusing Stage 2 feature m
 python run_all.py --stage 5
 ```
 
-Stage 5 runs the descriptor-matching baseline on the translation video and, when configured, the public sequence. It requires the Stage 1 calibration and at least ten selected keyframes.
-
-To run Extension C alongside the Stage 5 baseline:
-
-```bash
-python run_all.py --stage 5 --extension-c
-```
-
-The extension is opt-in and does not change the default pipeline. Use `--dataset translation` or `--dataset public` to select one dataset; by default Stage 5 processes both when configured. The full pipeline can also run the extension with:
-
-```bash
-python run_all.py --stage all --extension-c
-```
-
-Extension C uses the Stage 4 selected feature method, first runs the descriptor baseline, then runs Stage 5 with KLT correspondences. Its reports are saved under `results/extension_c/<dataset>/`:
-
-- `descriptor_vs_klt.csv`: baseline-versus-KLT track length, inlier ratio, registered keyframes, and ATE where ground truth is available.
-- `klt_parameter_sweep.csv`: results for pyramid depths 2–4 and window sigmas 2, 3, and 5 pixels.
-- `klt_fast_motion_analysis.csv`: per-pair track retention, flow/displacement, inlier ratio, and high-motion failure labels.
+Stage 5 runs the descriptor-matching baseline on the translation video and, when configured, the public sequence. It requires the Stage 1 calibration and at least ten selected keyframes. It initializes from the Stage 4 result, registers additional views, and writes the reconstruction and metrics to `results/stage5/<dataset>/`. Use `--dataset translation` or `--dataset public` to select a dataset; by default it processes both when configured. Add `--sweep` to run the Stage 5 reprojection-threshold sensitivity experiment.
 
 ### Run Extension A
 
@@ -457,10 +439,20 @@ Extension A is a standalone script, not a `run_all.py` option. First generate St
 
 ```bash
 python run_all.py --stage 5
-python extension_a_ba.py --dataset both --experiments
+python extension_a.py --dataset both --experiments
 ```
 
 By default, the script reads `results/stage5/<dataset>/stage5_reconstruction.npz` and writes results to `results/extension_a/<dataset>/`. `--experiments` adds camera-count runtime sweeps and an injected-outlier comparison of linear and Huber losses. Use `--dataset translation` or `--dataset public` to run a single dataset; `--max-nfev` sets the optimizer's function-evaluation limit. The `--test` option reads models from `results/stage5_test/` and writes to `results/extension_a_test/`.
+
+### Run Extension C
+
+Unlike other extensions that can run standalone, extension C relies on stage 5, as it is available as an opt-in part of Stage 5. It runs the descriptor-matching baseline, then tracks the selected Stage 2 keypoints with pyramidal Lucas–Kanade and passes those correspondences to Stage 5: 
+
+```bash
+python run_all.py --stage 5 --extension-c
+```
+
+By default, it processes the translation video and the public sequence if configured. Add `--dataset translation` or `--dataset public` to select one dataset. The full pipeline can run the extension with `python run_all.py --stage all --extension-c`. Reports are written to `results/extension_c/<dataset>/`: `descriptor_vs_klt.csv` compares baseline and KLT metrics, `klt_parameter_sweep.csv` records the pyramid-depth and window-size sweep, and `klt_fast_motion_analysis.csv` contains per-pair tracking and failure diagnostics.
 
 ### Run Extension E
 
@@ -494,7 +486,17 @@ Stage outputs are grouped in `results/stage1/` through `results/stage5/`. The pu
 | `results/stage4/<dataset>/stage4_summary.csv` | Selected pair, inliers, and per-view mean reprojection errors |
 | `results/stage4/<dataset>/stage4_sparse_cloud.png` | Triangulated points and both camera frusta |
 | `results/stage4/<dataset>/stage4_scale_note.txt` | Scale ambiguity and suggested scale reference |
-TODO: add stage 5 output file descriptions
+| `results/stage5/<dataset>/stage5_summary.csv` | Reconstruction metrics, including camera/landmark counts, track length, reprojection error, and public-sequence trajectory metrics when available |
+| `results/stage5/<dataset>/stage5_per_keyframe.csv` | Registered-camera and track metrics for each keyframe |
+| `results/stage5/<dataset>/stage5_reconstruction.npz` | Poses, sparse 3D points, and 2D observations; input to Extensions A and E |
+| `results/stage5/<dataset>/stage5_cloud.ply` and `stage5_cloud.png` | Sparse point cloud and estimated camera trajectory |
+| `results/stage5/<dataset>/stage5_growth.csv` and `stage5_growth.png` | Landmark growth as cameras are registered |
+| `results/stage5/<dataset>/growth_frames/` | Saved 3D map snapshots for the reconstruction demo |
+| `results/stage5/public/stage5_trajectory.png` and `stage5_drift.png` | Aligned trajectory and public-sequence error/track plots, when enough ground-truth poses are available |
+| `results/stage5/<dataset>/stage5_drift_indicators.png` | Reprojection-error and track-count indicators for the translation sequence |
+| `results/stage5/<dataset>/stage5_threshold_sweep.csv` and `.png` | Optional threshold sweep outputs, produced with `--sweep` |
+
+When `--limit` is used with Stage 5, its outputs are written under `results/stage5_test/` instead.
 
 Quick explanation of file name terms used here:
 * `<dataset>` is `translation`, `rotation`, or `public`
@@ -504,13 +506,11 @@ Quick explanation of file name terms used here:
 
 Stage 1 provides the camera intrinsic matrix and distortion coefficients used to prepare the video frames. 
 
-Stage 2 detects features and matches adjacent frames. When running `python run_all.py` or `python run_all.py --stage all`, the Stage 2 keypoints and matches are passed in memory to Stages 3 and 4, avoiding duplicate feature extraction.
+Stage 2 detects features and matches adjacent frames. When running the full pipeline, its keypoints and matches are passed in memory to Stages 3 and 4, avoiding duplicate feature extraction.
 
 Stage 3 uses those matches to estimate homographies and fundamental matrices, evaluate threshold sensitivity, and build the rotation-clip panorama. Stage 4 uses the Stage 2 correspondences and calibrated intrinsics to estimate its own fundamental matrix, recover the relative pose, and triangulate points. It does not load Stage 3's saved summary as input.
 
-When running Stage 3 or Stage 4 on its own, the selected stage computes any needed features and matches itself. Stage 4 runs on the translation video and public sequence; it skips the rotation clip because pure rotation does not provide a reliable translation for two-view reconstruction.
-
-TODO: include stage 5 integration description
+When running a stage on its own, it recomputes the feature and geometry intermediates it needs rather than loading saved outputs from those stages; stages that need calibration still read the Stage 1 calibration file. For Stage 5, `run_all.py` prepares Stage 2 features and pair matches, then runs Stage 4 to select the seed pair before incremental reconstruction. Stage 5 runs on the translation video and, when configured, the public sequence; it skips the rotation clip because pure rotation does not provide a reliable translation for reconstruction. The saved Stage 5 NPZ reconstruction is consumed by the standalone Extension A and E scripts. Extension C is different: its `--extension-c` option supplies KLT correspondences to Stage 5 during the same run and writes a descriptor-versus-KLT comparison.
 
 ## Dataset Reference
 
