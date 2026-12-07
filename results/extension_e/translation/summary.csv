@@ -1,0 +1,4 @@
+method,relative_threshold,distance_threshold,planes,total_points,explained_points,explained_fraction,min_support
+stage5_unsegmented,0.01,0.8562682141620624,0,25389,0,0.0,254
+global_ransac,0.01,0.8562682141620624,14,25389,24197,0.953050533695695,254
+cluster_ransac,0.01,0.8562682141620624,13,25389,24024,0.946236559139785,254
