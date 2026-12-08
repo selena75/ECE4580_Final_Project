@@ -451,7 +451,7 @@ Extension A is a standalone script, not a `run_all.py` option. First generate St
 
 ```bash
 python run_all.py --stage 5
-python extension_a.py --dataset both --experiments
+python extension_a.py --dataset both --experiments --max-nfev 500
 ```
 
 By default, the script reads `results/stage5/<dataset>/stage5_reconstruction.npz` and writes results to `results/extension_a/<dataset>/`. `--experiments` adds camera-count runtime sweeps and an injected-outlier comparison of linear and Huber losses. Use `--dataset translation` or `--dataset public` to run a single dataset; `--max-nfev` sets the optimizer's function-evaluation limit. The `--test` option reads models from `results/stage5_test/` and writes to `results/extension_a_test/`.
