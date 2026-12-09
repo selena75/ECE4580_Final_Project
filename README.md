@@ -3,6 +3,8 @@
 
 Georgia Tech | ECE 4580 Computer Vision Section A | Fall 2026
 
+Note: This repo is public because the Georgia Tech GitHub Enterprise was not letting us log in. This repo can be made private once the semester is over and the final project is graded to prevent reproduction of course content, though.
+
 ## Project Overview
 
 This project reconstructs camera motion and a sparse 3D point cloud from monocular images and videos. The pipeline is evaluated using our own captured videos and the TUM RGB-D `freiburg1_xyz` public dataset with ground-truth camera poses.
