@@ -1,5 +1,5 @@
 # ECE 4580 Default Final Project
-#### Maika Hirata, Qingyan Lin, Soyoung Moon
+#### Maika Hirata, Qingyan (Selena) Lin, Soyoung (Luna) Moon
 
 Georgia Tech | ECE 4580 Computer Vision Section A | Fall 2026
 
